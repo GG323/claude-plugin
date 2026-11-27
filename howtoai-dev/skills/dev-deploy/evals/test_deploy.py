@@ -79,7 +79,7 @@ class DeployTests(unittest.TestCase):
     def test_target_preview_then_write_and_show(self):
         code, res = run("target", "write", "--workspace", self.ws, "--file", self.entry_file(self.entry))
         self.assertEqual((code, res["written"]), (0, False))
-        self.assertFalse(os.path.exists(os.path.join(self.ws, "AGENTS", "deploy-targets.json")))
+        self.assertFalse(os.path.exists(os.path.join(self.ws, "AGENTS", "state", "deploy-targets.json")))
         self.assertTrue(self.add_target()[1]["written"])
         self.assertEqual(run("target", "show", "--workspace", self.ws, "--name", "local-k8s")[1]["target"]["name"], "local-k8s")
         self.assertIsNone(run("target", "show", "--workspace", self.ws, "--name", "prod")[1]["target"])
@@ -116,7 +116,7 @@ class DeployTests(unittest.TestCase):
         write(os.path.join(self.ws, "src.cs"), "x\n")
         self.assertIn("uncommitted", " ".join(run("gate", "--workspace", self.ws, "--target", "local-k8s")[1]["problems"]))
         os.remove(os.path.join(self.ws, "src.cs"))
-        change = os.path.join(self.ws, "dev-plans", "c1")
+        change = os.path.join(self.ws, "AGENTS/plans", "c1")
         write(os.path.join(change, "state.json"), json.dumps({"id": "c1", "stage": "human-review", "approvals": [],
                                                                "test_runs": [{"result": "red"}]}))
         res = run("gate", "--workspace", self.ws, "--target", "local-k8s", "--change", change)[1]
@@ -130,7 +130,7 @@ class DeployTests(unittest.TestCase):
         subprocess.run(["git", "-C", self.ws, "add", "-A"], check=True)
         subprocess.run(["git", "-C", self.ws, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
                         "commit", "-q", "-m", "x"], check=True)
-        write(os.path.join(self.ws, "dev-plans", "c1", "state.json"), json.dumps({"id": "c1", "stage": "plan"}))
+        write(os.path.join(self.ws, "AGENTS/plans", "c1", "state.json"), json.dumps({"id": "c1", "stage": "plan"}))
         write(os.path.join(self.ws, "AGENTS", "plans", "c2", "plan.md"), "# plan" + chr(10))
         res = run("gate", "--workspace", self.ws, "--target", "local-k8s")[1]
         self.assertTrue(res["ok"], res)
@@ -140,7 +140,7 @@ class DeployTests(unittest.TestCase):
     def gate_after(self, runs, later=()):
         """runs: (minute, result). Stage test is entered at minute 10 and review at 20; later: (minute, stage)."""
         self.add_target()
-        change = os.path.join(self.ws, "dev-plans", "c1")
+        change = os.path.join(self.ws, "AGENTS/plans", "c1")
         at = "2026-11-22T14:{:02d}:00+01:00".format
         odd = {"bad": "yesterday", "naive": "2026-11-22T08:00:00"}
         moves = [(0, "plan"), (5, "build"), (10, "test"), (20, "review"), *later, (58, "deploy")]
@@ -185,7 +185,7 @@ class DeployTests(unittest.TestCase):
 
     def test_gate_lists_the_stage_test_check(self):
         self.gate_after([(20, "green")])
-        change = os.path.join(self.ws, "dev-plans", "c1")
+        change = os.path.join(self.ws, "AGENTS/plans", "c1")
         done = run("gate", "--workspace", self.ws, "--target", "local-k8s", "--change", change)[1]["checks_run"]
         self.assertTrue(any("started at stage test" in check for check in done), done)
 
@@ -237,7 +237,7 @@ class DeployTests(unittest.TestCase):
 
     def test_gate_lists_unverified_approvals_as_skipped(self):
         self.gate_after([(20, "green")])
-        change = os.path.join(self.ws, "dev-plans", "c1")
+        change = os.path.join(self.ws, "AGENTS/plans", "c1")
         sp = os.path.join(change, "state.json")
         with open(sp, encoding="utf-8") as f:
             state = json.load(f)

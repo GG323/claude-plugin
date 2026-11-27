@@ -38,7 +38,7 @@ class HookBase(unittest.TestCase):
     def change(self, stage, **extra):
         st = {"id": "2026-11-19-x", "title": "x", "stage": stage, "updated": "2026-11-19T10:00:00+01:00",
               "test_runs": [], "ephemeral": [], **extra}
-        write(os.path.join(self.ws, "dev-plans", "2026-11-19-x", "state.json"), json.dumps(st))
+        write(os.path.join(self.ws, "AGENTS/plans", "2026-11-19-x", "state.json"), json.dumps(st))
 
     def hook(self, name, tool, **tool_input):
         data = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input, "cwd": self.ws}
@@ -68,7 +68,7 @@ class TestFirstTests(HookBase):
         self.assertEqual(d, "deny")
         self.assertIn("tests-first", reason)
         for ok in ("tests/Api.Tests/AuthTests.cs", "src/Api/AuthTests.cs", "web/login.test.ts",
-                   "dev-plans/2026-11-19-x/test-map.md", "tests/Api.Tests/TESTING.md"):
+                   "AGENTS/plans/2026-11-19-x/test-map.md", "tests/Api.Tests/TESTING.md"):
             self.assertEqual(self.hook(self.H, "Write", file_path=self.path(ok))[0], None, ok)
 
     def test_ci_denied_in_test_stages_only(self):
@@ -247,7 +247,7 @@ class SafeTargetTests(HookBase):
 class ReplyLogTests(HookBase):
     """F8-C1: the dev-reply-log hook records a hash of each user prompt; nothing else may write it."""
     H = "dev_reply_log.py"
-    LOG = "skills/dev-core/state/replies.jsonl"
+    LOG = "AGENTS/state/replies.jsonl"
 
     def prompt(self, text, cwd=None):
         data = {"hook_event_name": "UserPromptSubmit", "prompt": text, "cwd": cwd or self.ws}
@@ -276,10 +276,12 @@ class ReplyLogTests(HookBase):
         self.assertEqual(self.hook("dev_safe_target.py", "Write", file_path=log, content="{}")[0], "deny")
         self.assertEqual(self.hook("dev_safe_target.py", "Edit", file_path=log, old_string="a", new_string="b")[0], "deny")
         self.assertEqual(self.hook("dev_safe_target.py", "Bash", command=f"echo x >> {self.LOG}")[0], "deny")
-        self.assertEqual(self.hook("dev_safe_target.py", "PowerShell", command="Add-Content skills/dev-core/state/replies.jsonl x")[0], "deny")
+        self.assertEqual(self.hook("dev_safe_target.py", "PowerShell", command="Add-Content AGENTS/state/replies.jsonl x")[0], "deny")
+        self.assertEqual(self.hook("dev_safe_target.py", "Write", file_path=self.path("AGENTS/settings/dev/replies.jsonl"), content="{}")[0], "deny",
+                         "an old copy of the log is guarded by its name")
 
     def test_control_other_dev_files_are_not_denied_by_this_rule(self):
-        self.assertIsNone(self.hook("dev_safe_target.py", "Write", file_path=self.path("AGENTS/install.md"), content="x")[0])
+        self.assertIsNone(self.hook("dev_safe_target.py", "Write", file_path=self.path("AGENTS/state/install.md"), content="x")[0])
 
 
 if __name__ == "__main__":

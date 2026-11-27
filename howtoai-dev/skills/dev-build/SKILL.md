@@ -42,6 +42,7 @@ Stage 4 of `howtoai-dev`. **Build** (after `dev-test`'s red check): the smallest
 - **Production markers.** Before any command or MCP call, check it against the settings' `environments.deny` markers; on a match, stop and ask.
 - **Destructive commands** (drops, truncates, bulk deletes, down-migrations, resets, destroy, prune) only on a throwaway container this run created; otherwise ask first.
 - **Destructive migrations need a yes.** A migration that drops, truncates, or renames needs the user's yes, recorded with its `paths` as `append.approvals`, before you write it.
+- **Secrets at run time.** Code that needs a secret the project's own store does not cover reads it as [Secrets for local tools](../dev-core/references/secrets.md) says, never prints or logs it, and never asks for it in chat; a secret pasted into chat is handled as that page says.
 - **The project's own commands.** The gate runs only the commands saved in `build.gate`, through `BUILD gate`; the tests run through `dev-test`. Never ad-hoc commands.
 - **Numbers from scripts.** Hunks, trace, gate, and test results come from `BUILD` and `dev-test`, never from your own reading of a diff or log.
 - **No commits.** Never commit, push, branch, or open a pull request; `dev-deploy` commits. Outside the working tree and the change folder, write only the gate settings in `<workspace>/AGENTS/settings.json` after the user approves them, and the git objects of the snapshot (no commit, branch, or index change).

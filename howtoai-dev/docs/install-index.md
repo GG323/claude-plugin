@@ -40,13 +40,13 @@ Every install requirement of `howtoai-dev` has one section here. Each section sa
 | Dev mode | `howtoai` key in the workspace `AGENTS/settings.json` | yes, once per workspace | none: must be set on or off |
 | Tracker | `tracker.kind` and its keys | yes, when a sign is found or the user wants one | `markdown` |
 | Plan format | `plan.publish` | yes | `auto` |
-| Plan folder | `plan_folder` | stated as a default | `dev-plans` |
+| Plan folder | `plan_folder` | stated as a default | `AGENTS/plans` |
 | Test targets | `environments.allow`, `environments.deny` | yes, crucial | only local targets |
 | Test commands | `testing.entry_points` | confirmed from CI | none, found on the first run |
 | Throwaway targets | `testing.ephemeral` | confirmed | `docker` |
 | Test-first hook | `testing.test_first` | stated as a default | `block` |
 | Build gate | `build.gate` | confirmed from CI | none, found on the first build |
-| Deploy | `deploy.entry_points`, `AGENTS/deploy-targets.json` | yes: now, later, or never | none |
+| Deploy | `deploy.entry_points`, `AGENTS/state/deploy-targets.json` | yes: now, later, or never | none |
 | Workbooks | `workbooks.technologies`, workbook files, codebase versions | yes, per technology and version | found in manifests |
 | Hooks | `hook_rules`; registration of the three hooks | dev mode only | plugin hooks |
 | Review | `review.confidence_threshold`, `review.max_rounds`, `review.clean_rounds_to_stop` | stated as defaults | 80, 5, 2 |
@@ -62,9 +62,9 @@ Every install requirement of `howtoai-dev` has one section here. Each section sa
 
 ## Where things are kept
 
-- **Setting:** none; the places are fixed. At the `<workspace>/AGENTS/` root (found in any letter case; `Agents/` counts): `settings.json` (shared by the workspace's tools; this plugin reads and writes only its `"howtoai-dev"` key), `install.md`, `lessons.md`, `workbooks/`, and `deploy-targets.json`. In `AGENTS/state/`, left out of Git: `approvals.json`, `deploy-log.md`, and `cache/`. In the plugin: dev-core's `state/replies.jsonl`. The user's defaults are in `~/.claude/howtoai/`.
+- **Setting:** none; the places are fixed. At the `<workspace>/AGENTS/` root (found in any letter case; `Agents/` counts): `settings.json` (shared by the workspace's tools; this plugin reads and writes only its `"howtoai-dev"` key), `lessons.md`, and `workbooks/`. In `AGENTS/state/`, left out of Git: `install.md`, `deploy-targets.json`, `approvals.json`, `deploy-log.md`, `cache/`, and `replies.jsonl`. The user's defaults are in `~/.claude/howtoai/`.
 - **Set by:** [INSTALL: Where things are kept](../INSTALL.md#goal), and the move of an older layout's files in [Look up the project](../INSTALL.md#look-up-the-project).
-- **Read by:** one set of helpers per script, `agents_dir()`, `agents_file()`, and `state_dir()`, with `SETTINGS_FILE`, `SETTINGS_KEY`, and `STATE_FOLDER`: [devcore.py](../skills/dev-core/scripts/devcore.py) (also `read_project()`, `is_configured()`, and `reply_log()`, used by both hooks), [workbook.py](../skills/dev-workbook/scripts/workbook.py), and [deploy.py](../skills/dev-deploy/scripts/deploy.py) (`TARGETS`, `APPROVALS`, `DEPLOY_LOG`). The whole `AGENTS/` folder is tooling: the root-only skips in [build.py](../skills/dev-build/scripts/build.py), [targets.py](../skills/dev-test/scripts/targets.py), [testing_md.py](../skills/dev-test/scripts/testing_md.py), and `deploy.py`, and the `agents/` prefix checks in `devcore.py` and [dev_test_first.py](../hooks/dev_test_first.py).
+- **Read by:** one set of helpers per script, `agents_dir()`, `agents_file()` (not needed in `deploy.py`), and `state_dir()`, with `SETTINGS_FILE`, `SETTINGS_KEY`, and `STATE_FOLDER`: [devcore.py](../skills/dev-core/scripts/devcore.py) (also `read_project()` and `is_configured()`, used by both hooks, and `reply_log()`, used by the dev-reply-log hook), [workbook.py](../skills/dev-workbook/scripts/workbook.py), and [deploy.py](../skills/dev-deploy/scripts/deploy.py) (`TARGETS`, `APPROVALS`, `DEPLOY_LOG`). The whole `AGENTS/` folder is tooling: the root-only skips in [build.py](../skills/dev-build/scripts/build.py), [targets.py](../skills/dev-test/scripts/targets.py), [testing_md.py](../skills/dev-test/scripts/testing_md.py), and `deploy.py`, and the `agents/` prefix checks in `devcore.py` and [dev_test_first.py](../hooks/dev_test_first.py).
 - **Signs:** an existing `AGENTS/settings.json` with a `"howtoai-dev"` key; leftovers from an older layout (`.howtoai/`, `AGENTS/howtoai/`, `AGENTS/settings/`), which nothing reads.
 - **New option:** a different place is one change to the constants in the three scripts, the eval fixtures under `skills/*/evals/*/files/AGENTS/`, and every text this section's search finds.
 - **Search:** `rg -n "AGENTS/settings|AGENTS/state|deploy-targets|SETTINGS_KEY|STATE_FOLDER|state_dir|agents_file|reply_log" skills hooks scripts INSTALL.md AUDIT.md docs assets README.md`.
@@ -111,8 +111,8 @@ Every install requirement of `howtoai-dev` has one section here. Each section sa
 - **Setting:** `plan_folder`.
 - **Set by:** stated as a default in [Ask the project decisions](../INSTALL.md#ask-the-project-decisions).
 - **Read by:** [dev-core: Plan folder contract](../skills/dev-core/SKILL.md#plan-folder-contract), and every stage through `devcore.py`; the hooks allow it in [dev_test_first.py](../hooks/dev_test_first.py).
-- **New option:** a plan folder outside the workspace is not supported; `devcore.py` refuses anything but a plain folder name.
-- **Search:** `rg -n "plan_folder|dev-plans" skills hooks`.
+- **New option:** a plan folder outside the workspace is not supported; `devcore.py` refuses anything but a path of plain folder names inside it (default `AGENTS/plans`).
+- **Search:** `rg -n "plan_folder|AGENTS/plans" skills hooks`.
 
 ## Test targets and production markers
 
@@ -159,7 +159,7 @@ Every install requirement of `howtoai-dev` has one section here. Each section sa
 
 ## Deploy
 
-- **Setting:** `deploy.entry_points` in the settings, and one entry per target in `AGENTS/deploy-targets.json` (steps, rollback, health checks).
+- **Setting:** `deploy.entry_points` in the settings, and one entry per target in `AGENTS/state/deploy-targets.json` (steps, rollback, health checks).
 - **Set by:** [INSTALL: Deploy target](../INSTALL.md#deploy-target), which runs [dev-deploy: Set up a target](../skills/dev-deploy/routes/setup-target.md#find-what-exists) when the user wants it now.
 - **Read by:** [dev-deploy: Check the gate](../skills/dev-deploy/routes/deploy.md#check-the-gate) through [Record and close](../skills/dev-deploy/routes/deploy.md#record-and-close), `skills/dev-deploy/scripts/deploy.py`, and the [dev_safe_target.py](../hooks/dev_safe_target.py) hook for production approvals.
 - **Signs:** CI deploy jobs, `Makefile` targets, container files, Kubernetes manifests, Helm charts, Terraform folders, and the CLIs' current contexts ([dev-deploy: Find what exists](../skills/dev-deploy/routes/setup-target.md#find-what-exists)).
@@ -179,7 +179,7 @@ Every install requirement of `howtoai-dev` has one section here. Each section sa
 
 - **Setting:** `hook_rules`; in dev mode, the three hooks registered in `~/.claude/settings.json` by absolute path (two `PreToolUse`, and `dev_reply_log.py` under `UserPromptSubmit`); in plugin mode, the plugin's [hooks.json](../hooks/hooks.json).
 - **Set by:** [INSTALL: Install or link](../INSTALL.md#install-or-link); `hook_rules` are added later by dev-learn, after approval.
-- **Read by:** [dev_test_first.py](../hooks/dev_test_first.py), [dev_safe_target.py](../hooks/dev_safe_target.py), and their shared [common.py](../hooks/common.py). [dev_reply_log.py](../hooks/dev_reply_log.py) writes `skills/dev-core/state/replies.jsonl` (a hash and time per user prompt, never the text), which `devcore.py`'s state patch reads to check an approval `"by": "user"`; without it, such approvals are recorded `"unverified": true`.
+- **Read by:** [dev_test_first.py](../hooks/dev_test_first.py), [dev_safe_target.py](../hooks/dev_safe_target.py), and their shared [common.py](../hooks/common.py). [dev_reply_log.py](../hooks/dev_reply_log.py) writes `<workspace>/AGENTS/state/replies.jsonl` (a hash and time per user prompt, never the text), which `devcore.py`'s state patch reads to check an approval `"by": "user"`; without it, such approvals are recorded `"unverified": true`.
 - **New option:** a new hook goes into `hooks/` and `hooks.json`, and into the dev-mode registration step of [Install or link](../INSTALL.md#install-or-link).
 - **Search:** `rg -n "hook_rules|dev_test_first|dev_safe_target|dev_reply_log|replies.jsonl" skills hooks INSTALL.md`.
 

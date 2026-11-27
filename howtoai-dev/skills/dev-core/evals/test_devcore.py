@@ -124,7 +124,7 @@ class DevcoreTests(unittest.TestCase):
         self.assertEqual((s["stage"], s["size"], s["loops"]["plan-review"], len(s["history"])), ("accept", "Medium", 2, 2))
         self.assertNotEqual(s["approvals"][0]["at"], "2026-11-18T11:00:00+02:00")  # user approvals take the real clock
         self.assertTrue(s["approvals"][0]["unverified"])  # no reply log in this workspace
-        with open(os.path.join(self.ws, "dev-plans", "INDEX.md"), encoding="utf-8") as f:
+        with open(os.path.join(self.ws, "AGENTS/plans", "INDEX.md"), encoding="utf-8") as f:
             index = f.read()
         self.assertIn("| accept | Medium |", index)
         self.assertEqual(index.count("2026-11-18-login-rate-limit"), 4)
@@ -217,7 +217,13 @@ class DevcoreTests(unittest.TestCase):
         run("setup", "--workspace", self.ws, "--values", '{"plan_folder": "../outside"}', "--write")
         code, out = run("new-change", "--workspace", self.ws, "--user-file", self.user, "--title", "x")
         self.assertEqual(code, 1)
-        self.assertIn("plain folder name", out["error"])
+        self.assertIn("plain folder names", out["error"])
+
+    def test_plan_folder_defaults_to_agents_plans(self):
+        code, out = run("new-change", "--workspace", self.ws, "--user-file", self.user, "--title", "x")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(os.path.dirname(os.path.normcase(out["change_dir"])),
+                         os.path.normcase(os.path.join(self.ws, "AGENTS", "plans")))
 
 
 HOOK = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
@@ -245,6 +251,11 @@ class UserApprovalNeedsTheReply(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_the_log_is_in_the_workspace_state_folder(self):
+        os.environ.pop("HOWTOAI_DEV_REPLY_LOG")
+        self.reply("hello")
+        self.assertTrue(os.path.isfile(os.path.join(self.ws, "AGENTS", "state", "replies.jsonl")))
 
     def reply(self, text):
         p = subprocess.run([sys.executable, "-I", "-B", HOOK], input=json.dumps({"prompt": text, "cwd": self.ws}),

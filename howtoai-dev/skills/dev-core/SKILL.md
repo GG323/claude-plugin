@@ -1,6 +1,6 @@
 ---
 name: dev-core
-description: Shared foundation of the howtoai-dev skills - project settings and their one-time setup, the plan folder (one change folder per change with state.json, and dev-plans/INDEX.md), and the document templates every dev stage fills (plan, questions record, work item, plan review, code review, learn record, lesson line, test map, test run, build record, TESTING.md), and the findings tally script both review loops share. Used by dev-plan, dev-test, dev-build, dev-review, dev-deploy, dev-learn, and dev-workbook; not started by the user directly. Use when a dev skill needs the workspace's dev settings, runs the dev setup, starts a change, records a stage, approval, workbook receipt, or work item, tallies review findings, or rebuilds the plan index.
+description: Shared foundation of the howtoai-dev skills - project settings and their one-time setup, the plan folder (one change folder per change with state.json, and AGENTS/plans/INDEX.md), and the document templates every dev stage fills (plan, questions record, work item, plan review, code review, learn record, lesson line, test map, test run, build record, TESTING.md), and the findings tally script both review loops share. Used by dev-plan, dev-test, dev-build, dev-review, dev-deploy, dev-learn, and dev-workbook; not started by the user directly. Use when a dev skill needs the workspace's dev settings, runs the dev setup, starts a change, records a stage, approval, workbook receipt, or work item, tallies review findings, or rebuilds the plan index.
 user-invocable: false
 compatibility: Needs Python 3 (standard library only). Written for Claude Code; other harnesses run the script by its path relative to this skill's folder.
 ---
@@ -24,7 +24,7 @@ compatibility: Needs Python 3 (standard library only). Written for Claude Code; 
 
 ## Goal
 
-Keep the one settings file, plan folder, and template set every `howtoai-dev` skill shares, so state never depends on the model's memory. The other dev skills call this skill's scripts and copy its templates; each stage's process lives in its own skill, and technology rules in `dev-workbook`. The self-edit and root-cause method that `dev-review`, `dev-deploy`, and `dev-learn` follow is [references/self-edit.md](references/self-edit.md).
+Keep the one settings file, plan folder, and template set every `howtoai-dev` skill shares, so state never depends on the model's memory. The other dev skills call this skill's scripts and copy its templates; each stage's process lives in its own skill, and technology rules in `dev-workbook`. The self-edit and root-cause method that `dev-review`, `dev-deploy`, and `dev-learn` follow is [references/self-edit.md](references/self-edit.md). How a user hands a local tool a secret, and what to do when one is pasted into chat, is [references/secrets.md](references/secrets.md), which every dev skill follows.
 
 ## Before you start
 
@@ -32,7 +32,7 @@ Keep the one settings file, plan folder, and template set every `howtoai-dev` sk
 - **Workspace:** `DEVCORE root --cwd "<the session's working directory>"` returns the nearest folder holding `AGENTS.md` or `CLAUDE.md`. If none is found, ask the user which folder is the workspace and pass it as `--workspace` from then on.
 - Every command except `root` takes `--user-file "<path>"` to read that file instead of the user's own defaults (tests use it). Every command prints one JSON object; `"ok": false` carries the error: report it and stop the step that needed it. The JSON goes to the calling skill, never raw to the user; the caller says in one line what changed ("Started change `2026-11-18-login-rate-limit`").
 - Never edit `state.json`, `INDEX.md`, or the settings file by hand.
-- Never create, read, or write `skills/dev-core/state/replies.jsonl`: only the `dev-reply-log` hook writes it, on a real user prompt, and only `DEVCORE state` reads it.
+- Never create, read, or write the reply log `AGENTS/state/replies.jsonl`: only the `dev-reply-log` hook writes it, on a real user prompt, and only `DEVCORE state` reads it.
 - **Documents are written with the file tools only**, never a shell command ([Plan folder contract](#plan-folder-contract)).
 
 ## Routes
@@ -63,7 +63,7 @@ For a nontechnical user, the nontechnical form wins over any step's wording that
    - **Gate commands:** the lint, format-check, and build or type-check steps of the CI files, in check mode only, recorded in `build.gate` as found, each with its `source`, for `dev-build` to confirm on its first run.
 2. Say what the lookups found as "From `<file>`: …", for the user to correct (for a nontechnical user, each source named by what it is, with no file name), and ask only what is still open with the `grilling` skill's method, in one round of at most four questions:
    - **Crucial** (asked unless a file answers them): the production markers to deny (hosts, connection-string fragments, cloud profiles, account names; production only: a shared target that is not production, such as a team's dev database, goes on neither list, so `dev-test` asks), the allowed test targets, and the deploy entry points when the CI deploys anything.
-   - **Defaults** (stated under **Assumed — tell me if wrong**): the tracker (Markdown, unless step 1 found a sign of Jira, GitHub Issues, or Azure DevOps, then that one is asked with its project), the plan format (`plan.publish` `auto`: an artifact where the harness has one, else an HTML file), the plan folder `dev-plans`, and the review defaults. For a nontechnical user, state each default in plain words, with no setting name.
+   - **Defaults** (stated under **Assumed — tell me if wrong**): the tracker (Markdown, unless step 1 found a sign of Jira, GitHub Issues, or Azure DevOps, then that one is asked with its project), the plan format (`plan.publish` `auto`: an artifact where the harness has one, else an HTML file), the plan folder `AGENTS/plans`, and the review defaults. For a nontechnical user, state each default in plain words, with no setting name.
    - Name accounts and profiles only, never credentials, which stay in the user's secret store. Safest choices when the user will not decide: Markdown work items; deny every production marker the files name; allow only local targets, because any target not on the allow list counts as production anyway; record no deploy entry points. Technologies found in manifests go into `workbooks.technologies` as found.
 3. After the answers, show the settings as a preview in its own message: `DEVCORE setup --workspace "<workspace>" --values-file "<file>"` (write the JSON to a temporary file outside the workspace with the Write tool: production markers in a command's text make `dev-safe-target` deny it). It validates every key, refuses values that look like secrets, and refuses `plan.publish` `tracker` without a tracker other than Markdown. `--scope user` writes the user's defaults file instead, for choices the user wants in every workspace.
 4. Only after the user approves the preview, run the same command with `--write`. A later run merges new values into the file. The plan folder is created by [Start a change](#start-a-change), not here.
@@ -95,7 +95,7 @@ For a nontechnical user, the nontechnical form wins over any step's wording that
 Approvals:
 
 - `"by": "plan"` (a path the approved work item names): the script requires the user's plan approval and adds `"covers"` citing it.
-- `"by": "user"`: `"reply"` is required, the user's reply word for word, recorded only after the user answered. The script checks it against `skills/dev-core/state/replies.jsonl` (the `dev-reply-log` hook's hash of each user prompt, never its text) and refuses a reply that matches no prompt since the change's last user approval, so one reply that approves several items is one record whose `"what"` names them all.
+- `"by": "user"`: `"reply"` is required, the user's reply word for word, recorded only after the user answered. The script checks it against the workspace's `AGENTS/state/replies.jsonl` (the `dev-reply-log` hook's hash of each user prompt, never its text) and refuses a reply that matches no prompt since the change's last user approval, so one reply that approves several items is one record whose `"what"` names them all.
 - Without that log it records the approval with `"unverified": true` and prints a warning: show every unverified approval to the user in your next message.
 - `dev-deploy` records each production step's approval, with its exact command and expiry, in `<workspace>/AGENTS/state/approvals.json`, which the `dev-safe-target` hook reads.
 
@@ -118,8 +118,8 @@ Stage changes go into `history` with a timestamp, and every write rebuilds the i
 
 ## Plan folder contract
 
-- **File tools only.** Write and edit every document in a change folder, in `AGENTS/` (`settings.json`, `install.md`, `lessons.md`, `workbooks/`, `state/`), and each `TESTING.md` with the file tools (Write, Edit), never through a shell redirect, heredoc, or here-string: `dev-safe-target` denies a command whose text names a production marker, and these documents often name one. A script that writes its own file is not affected.
-- One folder at the workspace root, `dev-plans/` by default (`plan_folder`), with one subfolder per change named `<YYYY-MM-DD>-<slug>`.
+- **File tools only.** Write and edit every document in a change folder, in `AGENTS/` (`settings.json`, `lessons.md`, `workbooks/`, `state/` with `install.md`), and each `TESTING.md` with the file tools (Write, Edit), never through a shell redirect, heredoc, or here-string: `dev-safe-target` denies a command whose text names a production marker, and these documents often name one. A script that writes its own file is not affected.
+- One folder, `AGENTS/plans/` by default (`plan_folder`, a path relative to the workspace root), with one subfolder per change named `<YYYY-MM-DD>-<slug>`.
 - A change folder holds `state.json` (written only by the script) and the documents the stages write: `questions.md`, `plan.md`, `plan-review-<round>.md`, `plan.html`, `wi/<n>.md`, `test-map.md` (or `test-map-<n>.md` per work item), `test-run-<n>.md`, `build-<n>.md`, `review-<round>.md`, `learn-<round>.md`, `deploy-log.md`. Reviewers' raw replies go in `raw/<loop>-<round>/`, and `dev-build`'s snapshot and gate records in `raw/build-<n>/`.
 - The dev skills never archive, move, or delete a change folder: cleanup is the user's job; after it, rebuild the index.
 - Lessons go to `<workspace>/AGENTS/lessons.md`, one line each in the [lesson](assets/templates/lesson.md) format; `dev-learn` owns that file and removes each lesson once its fix is applied or declined.

@@ -305,7 +305,7 @@ class RepositoryEdges(Workspace):
     def test_ignored_but_tracked_records_do_not_break_the_tree(self):
         change = self.new_change()
         repository(self.ws, {"a.txt": "a\n"})
-        write(os.path.join(self.ws, ".gitignore"), "dev-plans/\nAGENTS/\n")
+        write(os.path.join(self.ws, ".gitignore"), "AGENTS/plans/\nAGENTS/\n")
         code, first = self.diff(change)
         self.assertEqual(code, 0, first)
         tree = json.loads(read(first["changed"]))["tree"]

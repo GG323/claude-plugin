@@ -15,7 +15,7 @@ What to ask; `grilling` supplies how. Ask an item only when the change touches i
 | Architecture | Overall design (Large): after the architect proposals | the pragmatic proposal |
 | Tools and services | New service or library the project does not use yet | what the project already runs |
 | Tools and services | Hosting and environments: a new deployable, queue, or store | the existing hosting |
-| Tools and services | Secrets and identities: a new credential or access | an existing identity with the least access; never a new secret in code |
+| Tools and services | Secrets and identities: a new credential or access | an existing identity with the least access; never a new secret in code; a local tool reads its secret as [Secrets for local tools](../../dev-core/references/secrets.md) says |
 | Tools and services | Test targets: a database, queue, or API the settings do not allow yet | a local or ephemeral target |
 | Languages and frameworks | A new language or framework | the project's existing language |
 | Languages and frameworks | A version change of a framework or runtime | stay on the current version |

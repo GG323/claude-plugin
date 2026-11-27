@@ -73,7 +73,7 @@ class LearnTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = self.tmp.name
-        self.plans = os.path.join(self.root, "dev-plans")
+        self.plans = os.path.join(self.root, "AGENTS/plans")
         self.change = os.path.join(self.plans, "c1")
         os.makedirs(self.change)
         self.log = os.path.join(self.root, "AGENTS", "lessons.md")

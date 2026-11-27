@@ -10,7 +10,7 @@
 | D2 | workspace | `json {workspace}/AGENTS/settings.json :: howtoai-dev` | import | `{workspace}` | `@AGENTS.md` | Add the line `@AGENTS.md` to the workspace's CLAUDE.md: beside a CLAUDE.md, AGENTS.md does not load without it. |
 | D3 | workspace | `json {workspace}/AGENTS/settings.json :: howtoai-dev` | line | `{workspace}/AGENTS.md` | `#Skills line` | Show any old howtoai-dev line and replace it, so `## Installed skills` holds this one line. |
 | D4 | workspace | `json {workspace}/AGENTS/settings.json :: howtoai-dev` | json | `{workspace}/AGENTS/settings.json` | `howtoai-dev/workbooks/technologies` | Run INSTALL.md's Workbooks section. |
-| D5 | workspace | `json {workspace}/AGENTS/settings.json :: howtoai-dev` | exists | `{workspace}/AGENTS/install.md` | a record | Run INSTALL.md's Write and record. |
+| D5 | workspace | `json {workspace}/AGENTS/settings.json :: howtoai-dev` | exists | `{workspace}/AGENTS/state/install.md` | a record | Run INSTALL.md's Write and record. |
 | D6 | global | always | contains | `{plugin}/agents/goldfish-*.md` | `skills: dev-workbook` | A plugin change through skill-builder: reviewers read workbooks only through that preload. |
 | D7 | global | always | absent | `{plugin}/agents/*.md` | `omitClaudeMd: true` | A plugin change through skill-builder: such an agent does not get AGENTS.md. |
 | D8 | workspace | `json {workspace}/AGENTS/settings.json :: howtoai-dev && json {workspace}/AGENTS/settings.json :: howtoai/dev_mode` | link | `{plugin}/skills/*` | `{global}/skills` | Run INSTALL.md's Install or link. |
@@ -38,5 +38,5 @@ Workbooks hold this workspace's rules and facts for {json:AGENTS/settings.json#h
 ## Skills line
 
 ```markdown
-- `howtoai-dev` - the dev process (plan, tests first, build, review, deploy, learn): start every code change here with `dev-plan`. Settings in `AGENTS/settings.json`, install record in `AGENTS/install.md`.
+- `howtoai-dev` - the dev process (plan, tests first, build, review, deploy, learn): start every code change here with `dev-plan`. Settings in `AGENTS/settings.json`, install record in `AGENTS/state/install.md`.
 ```

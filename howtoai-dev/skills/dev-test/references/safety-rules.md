@@ -51,5 +51,5 @@ Hooks run only in Claude Code with the plugin installed. These are your own chec
 - **Destructive migrations:** a migration that drops, truncates, or renames only after the user's yes, recorded with its `paths`.
 - **Tests first:** at stage `tests-first`, edit only files matching `testing.test_globs`, test data, and the change folder; `DEVCORE` refuses the move to `build` when git shows other files changed since then, and records it as unchecked without git.
 - **CI files:** never edited at stages `tests-first` and `test`.
-- **Reply log:** never create, read, or write `skills/dev-core/state/replies.jsonl`; an approval recorded without it is unverified, and you show it to the user in your next message.
+- **Reply log:** never create, read, or write `AGENTS/state/replies.jsonl`; an approval recorded without it is unverified, and you show it to the user in your next message.
 - **Deploy steps:** `DEPLOY use` before each step, which refuses a used, expired, unknown, or changed approval.

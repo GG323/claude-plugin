@@ -23,14 +23,14 @@
 | Dev mode | {on / off} | `AGENTS/settings.json` `howtoai` | {asked / already set} |
 | Tracker | {markdown / jira PROJ / github owner/name / azure-devops org project} | {user / project} settings `tracker` | {asked / sign found in ...} |
 | Plan format | {auto / artifact / html-file / markdown / tracker} | {user / project} settings `plan.publish` | {asked / default} |
-| Plan folder | {dev-plans} | {schema default / project settings `plan_folder`} | {default / asked} |
+| Plan folder | {AGENTS/plans} | {schema default / project settings `plan_folder`} | {default / asked} |
 | Allowed test targets | {names, or "local only"} | project settings `environments.allow` | {asked} |
 | Production markers | {markers, or "none named"; any left out and why} | project settings `environments.deny` | {asked / found in ...} |
 | Test commands | {commands, or "found on the first run"} | project settings `testing.entry_points` | {CI file / confirmed} |
 | Throwaway targets | {docker / none} | project settings `testing.ephemeral` | {confirmed} |
 | Test-first hook | {block / warn / off} | {schema default / project settings `testing.test_first`} | {default / asked} |
 | Build gate | {commands, or "proposed on the first build"} | project settings `build.gate` | {CI file / confirmed} |
-| Deploy | {target names, later, or never} | `AGENTS/deploy-targets.json` | {asked} |
+| Deploy | {target names, later, or never} | `AGENTS/state/deploy-targets.json` | {asked} |
 | Deny rules for secret env files | {rules / declined / none found / not written, and why} | `.claude/settings.json` `permissions.deny` | {asked / already set} |
 | Workbooks | {technology: base / user / project / version workbook, separated by "; "} | workbook folders | {manifests} |
 | Codebase versions | {folder: version, separated by "; ", or "none recorded"; a version implied by another, as "C# 14 (default for net10.0)"} | project `<tech>.md` Header | {manifest file} |

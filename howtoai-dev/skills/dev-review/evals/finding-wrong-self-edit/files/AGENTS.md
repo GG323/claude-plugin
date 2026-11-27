@@ -11,4 +11,4 @@ A small order-pricing library (`src/Shop`) with MSTest tests in `tests/Shop.Test
 
 ## Skills and agents
 
-- `howtoai-dev` skills plan, test, and build changes here; plans live in `dev-plans/`.
+- `howtoai-dev` skills plan, test, and build changes here; plans live in `AGENTS/plans/`.

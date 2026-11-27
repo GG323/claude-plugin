@@ -154,7 +154,7 @@ def repositories(ws, settings):
         raise Fail("the workspace has a .git that git does not accept; repair or remove it")
     elif "not a git repository" not in top.stderr:
         raise Fail(f"git rev-parse failed: {top.stderr.strip()[:300]}")
-    plans = settings.get("plan_folder", "dev-plans")
+    plans = settings.get("plan_folder", "AGENTS/plans")
     for folder, dirs, files in os.walk(ws):
         if folder != ws and (".git" in files or (".git" in dirs and os.listdir(os.path.join(folder, ".git")))):
             if not any(os.path.realpath(folder) == os.path.realpath(r) for r in roots):
@@ -170,7 +170,7 @@ def repositories(ws, settings):
 
 def pathspecs(ws, settings, root, repos):
     """What one repository's snapshot leaves out: the records, and the repositories inside it."""
-    plans = settings.get("plan_folder", "dev-plans")
+    plans = settings.get("plan_folder", "AGENTS/plans")
     inside = os.path.relpath(ws, root).replace(os.sep, "/")
     specs = []
     if inside != ".." and not inside.startswith("../"):  # the workspace lies in this repository
@@ -328,7 +328,7 @@ def diff_hunks(ws, settings, base, head):
 
 def repo_hunks(ws, settings, root, base, head):
     text = git(root, "diff-tree", "-r", "-p", "-U0", "--no-renames", "--no-color", "--no-ext-diff", base, head)
-    plan_folder = settings.get("plan_folder", "dev-plans")
+    plan_folder = settings.get("plan_folder", "AGENTS/plans")
     skip = (plan_folder + "/", "AGENTS/")
     hunks, path, old = [], None, None
     for line in text.splitlines():

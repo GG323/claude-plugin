@@ -40,7 +40,7 @@ WORKSPACE = {
 
 ## Skills and agents
 
-- `howtoai-dev` - the dev process (plan, tests first, build, review, deploy, learn): start every code change here with `dev-plan`. Settings in `AGENTS/settings.json`, install record in `AGENTS/install.md`.
+- `howtoai-dev` - the dev process (plan, tests first, build, review, deploy, learn): start every code change here with `dev-plan`. Settings in `AGENTS/settings.json`, install record in `AGENTS/state/install.md`.
 """,
 }
 

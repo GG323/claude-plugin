@@ -31,7 +31,7 @@ state       Prints a change's state.json. With --patch it applies the patch firs
                "increment": {"review": 1}}
             Stage changes are recorded in history. The index is rebuilt after every write.
             An approval with "by": "user" needs "reply", the user's reply word for word. When
-            dev-core's state/replies.jsonl exists (written by the dev-reply-log hook on each
+            the workspace's AGENTS/state/replies.jsonl exists (written by the dev-reply-log hook on each
             user prompt, as a sha256 of the normalized text, never the text), the reply must match an
             entry newer than the change's last user approval, or the patch is refused. Without that
             log the approval is recorded with "unverified": true and a warning is printed.
@@ -187,13 +187,13 @@ def agents_dir(ws):
 
 
 def agents_file(ws, *parts):
-    """A file the user reviews, at the AGENTS/ root: settings.json, install.md, lessons.md, workbooks/,
-    deploy-targets.json."""
+    """A file the user reviews, at the AGENTS/ root: settings.json, lessons.md, workbooks/."""
     return os.path.join(agents_dir(ws), *parts)
 
 
 def state_dir(ws, *parts):
-    """<workspace>/AGENTS/state/<parts>: run records (deploy approvals, deploy log, cache), left out of Git."""
+    """<workspace>/AGENTS/state/<parts>: records the tools write (install.md, deploy-targets.json, deploy approvals,
+    deploy log, cache), left out of Git."""
     return os.path.join(agents_dir(ws), STATE_FOLDER, *parts)
 
 
@@ -243,9 +243,11 @@ def load_settings(ws, user_arg=None):
 def plans_dir(ws, user_arg=None):
     settings, _ = load_settings(ws, user_arg)
     name = settings["plan_folder"]
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", name) or name in (".", ".."):
-        raise Fail(f"plan_folder must be a plain folder name, got {name!r}")
-    return os.path.join(ws, name)
+    parts = str(name).replace("\\", "/").strip("/").split("/")
+    if any(not re.fullmatch(r"[A-Za-z0-9._-]+", p) or p in (".", "..") for p in parts):
+        raise Fail(f"plan_folder must be a path of plain folder names inside the workspace, such as AGENTS/plans, "
+                   f"got {name!r}")
+    return os.path.join(ws, *parts)
 
 
 def slugify(text):
@@ -310,13 +312,13 @@ def new_change(ws, title, slug, date, now, user_arg=None):
             "index": index, "changes": count}
 
 
-REPLY_LOG = os.path.join("skills", "dev-core", "state", "replies.jsonl")  # inside the plugin, as shown to users
+REPLY_LOG = "AGENTS/state/replies.jsonl"  # as shown to users
 
 
-def reply_log(ws=None):
-    """The dev-reply-log hook's log, in this skill's own state/ folder (shared by every workspace that uses
-    this copy of the plugin); ws is kept for callers and not used."""
-    return os.environ.get("HOWTOAI_DEV_REPLY_LOG") or os.path.join(SKILL_DIR, "state", "replies.jsonl")
+def reply_log(ws):
+    """The dev-reply-log hook's log of one workspace, <workspace>/AGENTS/state/replies.jsonl: hashes of
+    this user's own prompts, kept on this computer and left out of Git."""
+    return os.environ.get("HOWTOAI_DEV_REPLY_LOG") or state_dir(ws, "replies.jsonl")
 
 
 def reply_hash(text):
@@ -481,8 +483,20 @@ def apply_patch(state, patch, ts, ws=None, warnings=None, user_arg=None):
 
 
 def workspace_of(change_dir):
+    """The workspace a change folder belongs to: the nearest folder above its plan folder that holds the
+    workspace's AGENTS/settings.json (the plan folder may sit deeper, as the default AGENTS/plans does);
+    without one, the plan folder's parent, or above it when that parent is the AGENTS/ folder."""
     pdir = os.path.dirname(os.path.abspath(change_dir))
-    return os.path.dirname(pdir)
+    folder = os.path.dirname(pdir)
+    while True:
+        if os.path.isfile(os.path.join(agents_dir(folder), SETTINGS_FILE)):
+            return folder
+        up = os.path.dirname(folder)
+        if up == folder:
+            break
+        folder = up
+    parent = os.path.dirname(pdir)
+    return os.path.dirname(parent) if os.path.basename(parent).lower() == "agents" else parent
 
 
 # main -------------------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 user's name can be checked against a real reply.
 
 In a workspace with project dev settings (a "howtoai-dev" key in AGENTS/settings.json), it appends one
-line to dev-core's state/replies.jsonl (skills/dev-core/state/ in this plugin) for each user prompt: {"at": <local ISO time>, "sha256":
+line to the workspace's AGENTS/state/replies.jsonl (left out of Git) for each user prompt: {"at": <local ISO time>, "sha256":
 <hash of the normalized prompt>}. It never stores the prompt's text. It keeps the last 50 lines.
 devcore.py's state patch hashes an approval's "reply" the same way and accepts an approval
 "by": "user" only when a logged reply made at or after the change's creation and after its last

@@ -69,8 +69,8 @@ The default layout, inside the workspace:
 | `AGENTS/agents/<agent>.md` | The user's own subagents. |
 | `AGENTS/docs/` | Notes and references for those tools. |
 | `AGENTS/plugins/` | A clone of the `howtoai-mods` marketplace (`.claude-plugin/marketplace.json`, `howtoai/`, `howtoai-dev/`), unless the setting's `plugins_folder` points elsewhere; each plugin keeps its own `skills/` and `agents/`. |
-| `AGENTS/settings.json`, `AGENTS/install.md`, `AGENTS/lessons.md`, `AGENTS/workbooks/`, `AGENTS/deploy-targets.json` | Files the user reviews: the shared settings (one top-level key per tool; `howtoai-dev` for that plugin), its install record, lessons log, project workbooks, and deploy targets |
-| `AGENTS/state/` | Run records the tools write for themselves (deploy approvals, deploy log, generated `cache/`), left out of Git. |
+| `AGENTS/settings.json`, `AGENTS/lessons.md`, `AGENTS/workbooks/` | Files the user reviews: the shared settings (one top-level key per tool; `howtoai-dev` for that plugin), its lessons log, and project workbooks |
+| `AGENTS/state/` | Records the tools write for themselves (howtoai-dev's install record `install.md`, deploy targets `deploy-targets.json`, deploy approvals, deploy log, generated `cache/`, the dev-reply-log hook's `replies.jsonl`), left out of Git. |
 
 - **One home.** The workspace that the pointer names is the main development workspace: its `AGENTS/` holds the plugins' clone and the skills and agents the user wants in every workspace, and the global `~/.claude` (and `~/.agents` or `~/.copilot`, when those exist) links to them. Another workspace shares that clone through an absolute `plugins_folder`.
 - **Workspace-only tools.** A skill or agent that belongs to one workspace lives in that workspace's `AGENTS/skills/` or `AGENTS/agents/` and is linked only into its own `.claude` (and `.agents` or `.copilot` when it uses them) with `link --into workspace`.

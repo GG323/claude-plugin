@@ -5,6 +5,7 @@
 - [How to use this file](#how-to-use-this-file)
 - [Deliverable kinds](#deliverable-kinds)
 - [Every target skill](#every-target-skill)
+  - [Giving a tool its secrets](#giving-a-tool-its-secrets)
 - [Communication](#communication)
 - [Documents and files](#documents-and-files)
 - [Connector workflows](#connector-workflows)
@@ -60,7 +61,7 @@ The target skill can be any of these kinds. The kind sets the route [Plan](../st
    - **Verify the output** — how the main agent checks its deliverable before delivery: re-reading it against the request, rendering it, probing it, or recounting it. Use the type section's **Verify by** entry. A bundled check script lists every check it ran and every check it skipped, with the reason, so a skipped check never reads as passed.
    - **Common failures** — a table of symptom, cause, and fix. Start with the type's **Typical failures**; later changes add rows for failures seen in real use.
    - **What it can't do** — honest limits and the alternative the main agent offers instead.
-6. **Privacy and secrets.** Keep credentials, tokens, and real personal data out of skill files, examples, and test cases; use placeholders. Store personal data in the workspace's `AGENTS/` folder ([item 15](#every-target-skill)), where the user can see and review it, only when the workflow needs it, keep it minimal, and give it a prune rule. Never send data to a service the user did not name.
+6. **Privacy and secrets.** Keep credentials, tokens, and real personal data out of skill files, examples, and test cases; use placeholders. Store personal data in the workspace's `AGENTS/` folder ([item 15](#every-target-skill)), where the user can see and review it, only when the workflow needs it, keep it minimal, and give it a prune rule. Never send data to a service the user did not name. A target that needs a secret at run time (an API token, key, or password) gets it as [Giving a tool its secrets](#giving-a-tool-its-secrets) says.
 7. **Platforms.** State where the target skill is meant to run (for example, Claude Code, Claude.ai, or Cowork) and what the main agent does when something is missing there, such as subagents, a shell, a display, or a connector. Lower the ambition openly instead of failing silently.
 8. **Explain why.** Give each non-obvious rule its reason in a short clause, so the main agent can handle cases the rule does not name. Keep "must" and "never" for safety rules and hard limits.
 9. **Dates and times.** When the workflow uses today's date, a weekday, a deadline, a time zone, or a period ("last week", "overdue"), tell the main agent to read the date and time from the system clock (for example, `date`, PowerShell `Get-Date`, or Python `datetime`) and to compute weekdays and intervals with code, never by inference. Scripts that depend on today's date take an optional "as of" date, so tests can fix it.
@@ -80,6 +81,48 @@ The target skill can be any of these kinds. The kind sets the route [Plan](../st
     - A script that takes values a model wrote (severities, timestamps, IDs, statuses) checks them against its fixed list or format and refuses the rest, naming the expected form; the main agent sends a refused value back to the agent that wrote it instead of relabelling it. Every agent that writes such a value names the list or format in its own instructions, because a value off the scale, such as "Minor" on a Blocker/Major/Nit scale, otherwise passes through and skews the counts.
 14. **Rule sets.** When the target skill enforces a set of rules (an audit, a linter, safety rules split across scripts, hooks, and instructions), check the rules against each other and against every layer that enforces them before testing, because a contradiction there, such as a deny rule that also blocks an approved step, is hit by every test run.
 15. **Settings in the workspace.** Settings are what the user may want to review or change between runs: preferences, defaults, allow and deny lists, environment names, schedules, thresholds, per-workspace choices, and the personal data [item 6](#every-target-skill) allows. When the target skill has any, keep them in the workspace's shared `AGENTS/settings.json`, under one top-level key named for the target (for example `{"weekly-report": {...}}`), so the user reviews every tool's settings in one file in the workspace's `AGENTS/` git repository (user direction, 2026-11-26). The target reads and writes only its own key and keeps every other key as it is. Other files the user reviews (records, logs the user reads, reference lists) go at the `AGENTS/` root, named for the target when the name could clash (for example `weekly-report-sources.md`). Never keep settings in the skill's folder, a plugin install, `~/.claude`, or a dot-folder. Run records the target writes for itself (markers, caches, history no one reviews) go in the skill's own `state/` folder or, when they belong to one workspace, in `AGENTS/state/`, left out of Git. The plan names each setting with its default, and how a missing key or invalid file is handled: seed it from the defaults and say so, or stop and name the bad key. A target used in every workspace keeps its key in the main development workspace's `AGENTS/settings.json`; only per-user defaults shared across workspaces go in `~/.claude/<name>/`, read through the override in [item 13](#every-target-skill). When no repository covers `AGENTS/`, Build offers `git init` as [Dev mode](#deliverable-kinds) says. When the target has no settings, say so.
+
+### Giving a tool its secrets
+
+When a target skill or its scripts need a secret at run time, the plan uses this pattern unless the user picks a stronger store, and the target's **Before you start** section checks the variable (user direction, 2026-11-27, after a token was pasted into chat). A CLI with its own login (`gh auth login`, `az login`) keeps that login, and the user runs it.
+
+- **Never in chat.** Neither the target nor `skill-builder` asks the user to paste, type, or send a secret in chat, or puts one in a file, a test case, a command line, or a log, because transcripts and logs are kept. If one is pasted anyway, do not use, repeat, or store it: tell the user to regenerate it at its service, and log it without the value in the workspace's security findings log (for example `FINDINGS.md`) when the workspace has one.
+- **The user sets it** in their own PowerShell terminal, never through an agent's shell or a terminal tab the agent types into. The prompt does not echo, so the value never enters the chat, a file, a command line, or the shell history. The target's instructions give this command with its own variable name and prompt (the ones below are examples), and the removal command, and say that terminals opened earlier see the variable only after they are reopened and that a token copied through the clipboard can stay in Windows clipboard history (Win+V):
+
+  ```powershell
+  $t = Read-Host 'ClickUp API token' -AsSecureString; [Environment]::SetEnvironmentVariable('CLICKUP_API_TOKEN', [Net.NetworkCredential]::new('', $t).Password, 'User')
+  ```
+
+  ```powershell
+  [Environment]::SetEnvironmentVariable('CLICKUP_API_TOKEN', $null, 'User')
+  ```
+
+- **The tool reads it** at run time: first the process environment, then, on Windows, the `HKCU\Environment` registry value, because a process that was already running does not see a user variable set after it started. It never prints, logs, or writes the value, also not in errors, and when the variable is missing it stops with a clear message naming the variable and how to set it. In Python:
+
+  ```python
+  import os
+  import sys
+
+
+  def read_secret(name: str) -> str:
+      """Return the secret in the user environment variable `name`, or exit."""
+      value = os.environ.get(name)
+      if not value and sys.platform == "win32":
+          # A user variable set after this process started is only in the registry.
+          import winreg
+          try:
+              with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+                  value, _ = winreg.QueryValueEx(key, name)
+          except FileNotFoundError:
+              value = None
+      if not value:
+          sys.exit(f"{name} is not set. Set it in your own PowerShell terminal "
+                   "with the hidden-prompt command in this tool's instructions, then run again.")
+      return value
+  ```
+
+- **Its limits**, stated in the plan and in the target's **What it can't do**: the value is stored unencrypted in the user's registry hive and can be read by every process that runs as that user. When that is not enough (a shared computer, a production or high-privilege secret), plan Windows Credential Manager (for example through the Python `keyring` package) or a vault instead.
+- **Tests** never use a real secret: a test case sets a placeholder variable, or checks the missing-variable message with the registry lookup stubbed (for example by patching `winreg` or `sys.platform`), because on a computer where the user has set the variable the reader would otherwise find the real value.
 
 ## Communication
 

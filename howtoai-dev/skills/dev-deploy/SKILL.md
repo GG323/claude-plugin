@@ -11,7 +11,7 @@ compatibility: Needs Python 3 (standard library only), git, the target's own CLI
 The app running on the target the user names, deployed with that target's own tools, checked healthy, and logged; or, when it fails, rolled back after the user's yes and logged as failed. No target is built in: the first deploy to a target sets it up once, so later deploys reuse it. In any workspace on its own, and as the last stage of `howtoai-dev`, where it also moves the change to `done`.
 
 - The deploy log: `<change folder>/deploy-log.md` inside the dev process, else `<workspace>/AGENTS/state/deploy-log.md`, written only by `DEPLOY log` and `DEPLOY self-edit` from [assets/deploy-log.md](assets/deploy-log.md) in its own fixed shape: one row per run, newest first, and a Self-edits table.
-- For a new target, its entry in `<workspace>/AGENTS/deploy-targets.json` (shape: [assets/target-example.json](assets/target-example.json)) and any deploy files the user approved.
+- For a new target, its entry in `<workspace>/AGENTS/state/deploy-targets.json` (shape: [assets/target-example.json](assets/target-example.json)) and any deploy files the user approved.
 - Chat: before the run, the plan (target, steps with rollback, checks, what needs a yes); after it, one message: "Deploy to <target>: <outcome>", the steps run, the check results, any rollback, the log path, and, inside the dev process, the stage.
 
 ## Before you start
@@ -22,7 +22,7 @@ The app running on the target the user names, deployed with that target's own to
    - `DEVCORE` = `py -3 -I -B "${CLAUDE_SKILL_DIR}/../dev-core/scripts/devcore.py"`, only inside the dev process.
 
    Each prints one JSON object. Read its `ok` field, not the exit code: for `gate` and `check`, `"ok": false` with exit code 0 means the gate or check failed; an `"error"` field means the command itself failed, which you report before stopping that step. Without Python 3, stop and say the deploy steps need it.
-2. **The workspace:** the nearest folder at or above the working directory that holds `AGENTS.md` or `CLAUDE.md`, else the working directory. The targets file is `<workspace>/AGENTS/deploy-targets.json`.
+2. **The workspace:** the nearest folder at or above the working directory that holds `AGENTS.md` or `CLAUDE.md`, else the working directory. The targets file is `<workspace>/AGENTS/state/deploy-targets.json`.
 3. **The dev process:** when the user names a change, or a change folder under the workspace's plan folder is at stage `deploy`, the deploy belongs to it: pass `--change "<change folder>"` to `DEPLOY gate` and `DEPLOY log`. Otherwise it is a deploy on its own, and every dev-process step is skipped. A deploy that `dev-plan`'s scope stage asks for to reproduce a bug is a deploy on its own: no `--change`, only a target with `"production": false` (refuse any other and say so), and the change stays at stage `plan`.
 4. **The target:** match the request ("to my local Kubernetes", "to staging") against `DEPLOY target list --workspace "<workspace>"`, by name, then technologies and notes. One match: use it and say so. Several: ask which. None: it is new, so give it a short name (lowercase, hyphens, for example `local-k8s`) and set it up. No target named and exactly one in the file: use it and say so.
 
@@ -41,7 +41,7 @@ The app running on the target the user names, deployed with that target's own to
 - **Rollback first.** No step runs without its rollback written down. A rollback runs only after the user's yes, unless the user approved "roll back on a failed check" for this run.
 - **Read before acting on failure.** Read a failed step or check (its output, logs, and events) before anything is retried; retry at most once, and a second failure stops the run.
 - **Existing tools first.** Use the project's own deploy files and the computer's own CLIs. Write a new deploy file or install a tool only when none exists, and only after the user's yes; a missing CLI is proposed as an install, never installed unasked.
-- **No credentials.** Never create cloud accounts, sign in, or handle secrets: the user signs in to each tool, and the target entry names accounts and contexts only.
+- **No credentials.** Never create cloud accounts, sign in, or handle secrets: the user signs in to each tool, and the target entry names accounts and contexts only. A step that needs a secret no CLI login covers follows [Secrets for local tools](../dev-core/references/secrets.md): the user sets it with a hidden prompt, never in chat.
 - **No product code changes, no builds.** Inside the dev process `dev-build` and `dev-test` build, test, and fix the code; outside it, the app must already build, and a code fix is proposed to the user.
 - **Self-edits are proposals.** A fix to a rule lands at the lowest level that resolves it: a workbook or the target entry first, then a skill file only with evidence that a lower level cannot. It is applied by `dev-workbook`, `DEPLOY target write`, or `skill-builder`, after the user's yes.
 - **No outward actions beyond the deploy.** No commits, pushes, posts, or messages, unless a step the user approved is one.

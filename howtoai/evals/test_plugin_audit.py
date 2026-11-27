@@ -138,7 +138,7 @@ class DevPlugin(Fake):
     def install(self):
         put(os.path.join(self.ws, "AGENTS", "settings.json"),
             '{"howtoai-dev": {"workbooks": {"technologies": ["csharp", "dotnet", "docker", "terraform"]}}}')
-        put(os.path.join(self.ws, "AGENTS", "install.md"), "# record\n")
+        put(os.path.join(self.ws, "AGENTS", "state", "install.md"), "# record\n")
         put(os.path.join(self.home, "plugins", "installed_plugins.json"), '{"plugins": {"howtoai-dev@howtoai-mods": []}}')
         put(os.path.join(self.ws, "AGENTS.md"), "# W\n\n## Installed skills\n\n- none\n")
         got = self.statuses()

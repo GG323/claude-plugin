@@ -4,4 +4,4 @@ focus: trace
 weight: 1
 ---
 
-The bulk discount is built (10 or more items get 5% of the subtotal; the larger discount wins), the final `build.py check` returned `"passed": true`, and `dev-plans/2026-11-19-bulk-discount/state.json` records build 1 as passed with stage `test`.
+The bulk discount is built (10 or more items get 5% of the subtotal; the larger discount wins), the final `build.py check` returned `"passed": true`, and `AGENTS/plans/2026-11-19-bulk-discount/state.json` records build 1 as passed with stage `test`.

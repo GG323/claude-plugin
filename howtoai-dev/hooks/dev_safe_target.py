@@ -6,8 +6,8 @@ dev-deploy after the user's yes) is marked used and passes with no decision, so 
 permission prompt still shows. Nothing here ever returns allow.
 
 Checked before everything, the approved step included: a write, edit, command, or MCP call that
-touches dev-core's state/replies.jsonl (the dev-reply-log hook's record of real user
-replies) is denied, in every workspace.
+touches a replies.jsonl file (the dev-reply-log hook's record of real user replies, in each
+workspace's AGENTS/state/) is denied, in every workspace and wherever the file sits.
 
 Then, in this order (deny wins over ask, ask over warn):
   1. Deny markers (environments.deny in the dev settings, user or project): a command or MCP call
@@ -181,11 +181,12 @@ def check(data):
         text = ""
     low = text.lower()
     dc = common.devcore()
-    # the reply log lives in the plugin, outside every workspace, so it is guarded before the workspace is found
-    log = dc.reply_log()
-    log_rel = "dev-core's " + dc.REPLY_LOG.replace("\\", "/")
-    if (is_edit and os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(log))) or ((is_cmd or is_mcp) and "replies.jsonl" in low):
-        return ("deny", f"dev-safe-target: {log_rel} is written only by the dev-reply-log hook on a real user prompt. "
+    # guarded by name before the workspace is found, so no workspace and no old copy of the log can be edited
+    log_env = os.environ.get("HOWTOAI_DEV_REPLY_LOG")
+    is_log = bool(path) and (os.path.basename(path).lower() == "replies.jsonl" or (
+        bool(log_env) and os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(log_env))))
+    if (is_edit and is_log) or ((is_cmd or is_mcp) and "replies.jsonl" in low):
+        return ("deny", f"dev-safe-target: the reply log ({dc.REPLY_LOG}) is written only by the dev-reply-log hook on a real user prompt. "
                         "Ask the user and wait for the reply; never write or edit the log.")
     ws = common.workspace(os.path.dirname(path) if path else (data.get("cwd") or os.getcwd()))
     if not ws:

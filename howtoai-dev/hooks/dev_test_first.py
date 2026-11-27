@@ -47,7 +47,7 @@ def check(data):
     if r is None:
         return None
     s = common.settings(dc, ws)
-    plan_folder = s.get("plan_folder", "dev-plans")
+    plan_folder = s.get("plan_folder", "AGENTS/plans")
     if r.startswith(plan_folder + "/") or r.lower().startswith("agents/"):
         return None
     stage, cid = st.get("stage"), st.get("id", "?")

@@ -72,7 +72,7 @@ def result(problems, looked_at=True):
 
 def check_state(copy, changes):
     problems = [f"{change.name}: state.json refused" for change in changes if not script(DEVCORE, "state", change).get("ok")]
-    index = copy / "dev-plans" / "INDEX.md"
+    index = copy / "AGENTS/plans" / "INDEX.md"
     before = index.read_text(encoding="utf-8") if index.is_file() else ""
     script(DEVCORE, "index", "--workspace", copy)
     after = index.read_text(encoding="utf-8") if index.is_file() else ""
@@ -235,7 +235,7 @@ def check_testing_md(workspace):
 def check_secrets(copy):
     patterns = secret_patterns()
     problems, seen = [], 0
-    for path in [*(copy / "dev-plans").rglob("*"), *copy.rglob("TESTING.md")]:
+    for path in [*(copy / "AGENTS/plans").rglob("*"), *copy.rglob("TESTING.md")]:
         if not path.is_file():
             continue
         seen += 1
@@ -270,7 +270,7 @@ def check(workspace):
     with tempfile.TemporaryDirectory(prefix="dev-check-run-") as temp:
         copy = Path(temp) / "workspace"
         shutil.copytree(workspace, copy, ignore=SKIP)
-        changes = sorted(path.parent for path in (copy / "dev-plans").glob("*/state.json"))
+        changes = sorted(path.parent for path in (copy / "AGENTS/plans").glob("*/state.json"))
         return {
             "templates": check_templates(changes),
             "secrets": check_secrets(copy),

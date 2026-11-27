@@ -46,6 +46,7 @@ Stages, in order; read each file when you reach it: [setup](stages/setup.md), [s
 - **Numbers from scripts.** Counts, the round number, the clean-round test, and the page come from `DEVCORE`, `FINDINGS`, and `PAGE`. Never edit `state.json` or `INDEX.md` by hand.
 - **No code.** Write only into the change folder, and to the tracker after the user approves the list. Never write product code, commit, or push. The only test is scope's temporary reproduction test, after the user's yes, removed in the same turn.
 - **Tracker.** Create items only; never edit, move, or close existing ones, except the description of the plan item this change created, after a yes.
+- **Secrets.** Never ask for a secret in chat, at any stage or before one starts; when the change or the user's question needs a token, key, or password for a local tool, or one is pasted into chat, act on [Secrets for local tools](../dev-core/references/secrets.md).
 - **Chat.** One line per stage with what it found or decided ("Size: Medium - one subsystem, reversible"), the question rounds, and the approval question. No raw JSON.
 
 ## Verify the output

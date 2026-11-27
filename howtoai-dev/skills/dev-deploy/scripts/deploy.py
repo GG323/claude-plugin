@@ -17,7 +17,7 @@ discover   Lists what the workspace already has for deploying: container files (
            Terraform, CI files, deploy scripts and Makefile or package.json deploy targets,
            hosting files; the deploy CLIs on PATH (with the WSL distros, where wsl is there); and the
            targets file. Reads only.
-target     The workspace's targets file, <ws>/AGENTS/deploy-targets.json. write validates one
+target     The workspace's targets file, <ws>/AGENTS/state/deploy-targets.json. write validates one
            entry (from --file) and, only with --write, adds or replaces it; without --write it
            prints the preview.
 gate       Checks what code can: the target exists, the work is committed (git status clean
@@ -72,11 +72,6 @@ def agents_dir(ws):
     return os.path.join(ws, "AGENTS")
 
 
-def agents_file(ws, *parts):
-    """A file the user reviews, at the AGENTS/ root (settings.json, workbooks/, deploy-targets.json, ...)."""
-    return os.path.join(agents_dir(ws), *parts)
-
-
 def state_dir(ws, *parts):
     """<workspace>/AGENTS/state/<parts>: run records (deploy approvals, deploy log, cache), left out of Git."""
     return os.path.join(agents_dir(ws), STATE_FOLDER, *parts)
@@ -128,15 +123,14 @@ def now(a=None):
     return datetime.datetime.now().astimezone()
 
 
-TARGETS = "deploy-targets.json"   # at the AGENTS/ root: the user reviews it
+TARGETS = "deploy-targets.json"   # in AGENTS/state/, with the other deploy records
 APPROVALS = "approvals.json"      # in AGENTS/state/: run records
 DEPLOY_LOG = "deploy-log.md"      # in AGENTS/state/
 
 
 def ws_path(ws, name):
-    """The targets file at the AGENTS/ root; approvals and the deploy log in AGENTS/state/."""
-    ws = os.path.abspath(ws)
-    return agents_file(ws, TARGETS) if name == TARGETS else state_dir(ws, name)
+    """The targets file, approvals, and the deploy log, all in AGENTS/state/."""
+    return state_dir(os.path.abspath(ws), name)
 
 
 # ---------------------------------------------------------------- discover
@@ -418,7 +412,7 @@ def cmd_gate(a):
         problems.append(f"work committed: {repo} has a .git that git does not accept")
     if not repos:
         problems.append("work committed: no git repository at, above, or inside the workspace")
-    plan_folder = "dev-plans"
+    plan_folder = "AGENTS/plans"
     if a.change:
         plan_folder = os.path.relpath(os.path.dirname(os.path.abspath(a.change)), ws).replace("\\", "/")
     new_files = [n.replace("\\", "/").strip("/") for n in (a.new_file or [])]

@@ -100,7 +100,7 @@ def agents_dir(ws):
 
 
 def agents_file(ws, *parts):
-    """A file the user reviews, at the AGENTS/ root (settings.json, workbooks/, deploy-targets.json, ...)."""
+    """A file the user reviews, at the AGENTS/ root (settings.json, workbooks/, ...)."""
     return os.path.join(agents_dir(ws), *parts)
 
 
