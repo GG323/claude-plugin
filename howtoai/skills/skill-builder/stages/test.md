@@ -54,7 +54,7 @@ Derive the tests for the tier from the triggers, workflow, output contract, and 
 - **Comparison test** (when the design took ideas from a third-party skill that `skill-finder` vetted): run the original skill on the same saved cases, from its vetted isolated copy (vet it again if that copy was deleted), never installed. Its brief names only the original: `Skill: do not use the skill named <name>. Read <vetted copy>/SKILL.md and follow it.` Compare the results the same way as the baseline. Since the original often finds the same thing, say what this version adds: scope kept, records and checks the original lacks, and ask-first gates. Report the comparison in the delivery; it never puts the original's text into the target skill.
 - **Trigger tests** (when the description is new or changed): 6–10 realistic requests, about half that should load the target skill and half near-misses that share its keywords but need something else. The test copy is discoverable, so where the harness can run a fresh session (for example, `claude -p "<request>"`), run each and record whether the target skill loaded. Otherwise, judge each request against the description as a check, and report it as a check, not a test.
 - Output tests with clear pass criteria, using the **Verify by** method for the target skill's type in [references/skill-types.md](../references/skill-types.md); for subjective writing or design, a short rubric with judgment left to the user.
-- Feature tests only for features the target skill has: a run that updates and prunes `state/`; an unreachable source that leads to a user question; an idea-generation run that returns distinct candidates and one chosen result; a fixed-list request that returns items unchanged.
+- Feature tests only for features the target skill has: a run that updates and prunes its records; an unreachable source that leads to a user question; an idea-generation run that returns distinct candidates and one chosen result; a fixed-list request that returns items unchanged.
 
 Offer checks only when no test adds useful evidence.
 
@@ -149,7 +149,7 @@ In one message: summarize the status; give the test depth tier and its reason; g
 
    Stop the loop when everything passes. Also stop, and report what is still failing as unverified, after three rounds that keep finding new problems.
 
-   Leave the loop and return to [Plan](plan.md) when a fix would change the approved plan or the user wants further rounds of creative tuning. When the same problem survives two fixes, stop the loop and report it to the user: the problem, both fixes and their evidence, and a recommendation — revise the plan in [Plan](plan.md), or deliver it marked unverified. Go to Plan only when the user chooses to revise. When a revised plan has been built and Test runs again, rerun only the affected checks and tests, and ask for approval again only for new tests with side effects.
+   Leave the loop and return to [Plan](plan.md) when a fix would change the approved plan or the user wants further rounds of creative tuning. When the same problem survives two fixes, stop the loop and report it to the user: the problem, both fixes and their evidence, and a recommendation — revise the plan in [Plan](plan.md), or deliver it marked unverified. Go to [Plan](plan.md) only when the user chooses to revise. When a revised plan has been built and Test runs again, rerun only the affected checks and tests, and ask for approval again only for new tests with side effects.
 
 ### Design pass
 

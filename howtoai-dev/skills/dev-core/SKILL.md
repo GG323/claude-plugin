@@ -1,6 +1,6 @@
 ---
 name: dev-core
-description: Shared foundation of the howtoai-dev skills - project settings and their one-time setup, the plan folder (one change folder per change with state.json, and AGENTS/plans/INDEX.md), and the document templates every dev stage fills (plan, questions record, work item, plan review, code review, learn record, lesson line, test map, test run, build record, TESTING.md), and the findings tally script both review loops share. Used by dev-plan, dev-test, dev-build, dev-review, dev-deploy, dev-learn, and dev-workbook; not started by the user directly. Use when a dev skill needs the workspace's dev settings, runs the dev setup, starts a change, records a stage, approval, workbook receipt, or work item, tallies review findings, or rebuilds the plan index.
+description: Shared foundation of the howtoai-dev skills - project settings and their one-time setup, the plan folder (one change folder per change with state.json, and AGENTS/plans/INDEX.md), and the document templates every dev stage fills (plan, questions record, work item, plan review, code review, learn record, lesson line, test map, test run, build record, TESTING.md), and the findings tally script both review loops share. Used by dev-plan, dev-test, dev-build, dev-review, dev-deploy, dev-learn, dev-workbook, and dev-library; not started by the user directly. Use when a dev skill needs the workspace's dev settings, runs the dev setup, starts a change, records a stage, approval, workbook receipt, or work item, tallies review findings, or rebuilds the plan index.
 user-invocable: false
 compatibility: Needs Python 3 (standard library only). Written for Claude Code; other harnesses run the script by its path relative to this skill's folder.
 ---
@@ -21,6 +21,7 @@ compatibility: Needs Python 3 (standard library only). Written for Claude Code; 
 - [Plan folder contract](#plan-folder-contract)
 - [Templates](#templates)
 - [Verify the output](#verify-the-output)
+- [Feedback](#feedback)
 
 ## Goal
 
@@ -66,7 +67,8 @@ For a nontechnical user, the nontechnical form wins over any step's wording that
    - **Defaults** (stated under **Assumed — tell me if wrong**): the tracker (Markdown, unless step 1 found a sign of Jira, GitHub Issues, or Azure DevOps, then that one is asked with its project), the plan format (`plan.publish` `auto`: an artifact where the harness has one, else an HTML file), the plan folder `AGENTS/plans`, and the review defaults. For a nontechnical user, state each default in plain words, with no setting name.
    - Name accounts and profiles only, never credentials, which stay in the user's secret store. Safest choices when the user will not decide: Markdown work items; deny every production marker the files name; allow only local targets, because any target not on the allow list counts as production anyway; record no deploy entry points. Technologies found in manifests go into `workbooks.technologies` as found.
 3. After the answers, show the settings as a preview in its own message: `DEVCORE setup --workspace "<workspace>" --values-file "<file>"` (write the JSON to a temporary file outside the workspace with the Write tool: production markers in a command's text make `dev-safe-target` deny it). It validates every key, refuses values that look like secrets, and refuses `plan.publish` `tracker` without a tracker other than Markdown. `--scope user` writes the user's defaults file instead, for choices the user wants in every workspace.
-4. Only after the user approves the preview, run the same command with `--write`. A later run merges new values into the file. The plan folder is created by [Start a change](#start-a-change), not here.
+   - **Team template:** when the workspace has `AGENTS/settings.template.json`, the team's shared values live there, and the `howtoai` plugin's `devmode.py settings` rebuilds `settings.json` from it, putting the template's value back over a change made only in `settings.json`. So, for a project-scope change, show in the same preview the matching edit to the template's `howtoai-dev` key: a folder outside `AGENTS/` is written as its `<local:NAME>` placeholder (for example `<local:REPO>/src/web`), and a folder with no placeholder yet gets a new `$local` entry with `about` and `default`, which each teammate's next install run asks about.
+4. Only after the user approves the preview, run the same command with `--write`, and make the template edit with the file tools. A later run merges new values into the file. The plan folder is created by [Start a change](#start-a-change), not here.
 5. **Deny rules for secret env files**, only when step 1 found some that the workspace's `.claude/settings.json` does not deny yet. Propose one rule per file name, for example `Read(**/.env.production)`, as its own question, and show the rules. Say what they cover: Claude's Read and Grep tools, in subagents too, but not a shell command such as `grep -r`, which can still print those files; and they hold only in sessions that load that settings file, which one started in a nested folder may not. In a git repository, say to commit the file by itself before a change starts, so it stays out of that change's diff. Only after the user's yes, have `update-config` merge them into `permissions.deny` of the workspace's `.claude/settings.json`, never user-level settings; without `update-config`, give the user the rules to add. For a nontechnical user, describe each rule by what it does ("stop Claude from opening the live passwords file"), and keep the exact rule text only in the write preview.
 
 ### Start a change
@@ -81,6 +83,7 @@ For a nontechnical user, the nontechnical form wins over any step's wording that
 | --- | --- | --- |
 | `stage` | `plan`, `accept`, `tests-first`, `build`, `test`, `review`, `human-review`, `deploy`, `done`, `dropped` | every stage, when it starts |
 | `size` | `Small`, `Medium`, `Large` | `dev-plan` scope triage |
+| `path` | `light`, `full` | `dev-plan` scope, after the user's answer |
 | `title` | new title | `dev-plan` |
 | `plan_item` | `{"tracker_key", "kind", "url"}`, replacing any earlier one | `dev-plan`, when `plan.publish` is `tracker` and it created the plan's parent item |
 | `append.approvals` | `{"what", "by", "conditions", "reply"}`, see below | plan acceptance, human review, and the deploy as a whole |
@@ -94,12 +97,15 @@ For a nontechnical user, the nontechnical form wins over any step's wording that
 
 Approvals:
 
+- `"what": "after build: <steps>"`, `"by": "user"`: the user's pick of the steps after the build, recorded by `dev-build`. `<steps>` is `none` or a comma list of `test`, `review`, `deploy` in that order; the script refuses any other value. The later stages, and `DEPLOY gate`, read the latest one.
 - `"by": "plan"` (a path the approved work item names): the script requires the user's plan approval and adds `"covers"` citing it.
 - `"by": "user"`: `"reply"` is required, the user's reply word for word, recorded only after the user answered. The script checks it against the workspace's `AGENTS/state/replies.jsonl` (the `dev-reply-log` hook's hash of each user prompt, never its text) and refuses a reply that matches no prompt since the change's last user approval, so one reply that approves several items is one record whose `"what"` names them all.
 - Without that log it records the approval with `"unverified": true` and prints a warning: show every unverified approval to the user in your next message.
 - `dev-deploy` records each production step's approval, with its exact command and expiry, in `<workspace>/AGENTS/state/approvals.json`, which the `dev-safe-target` hook reads.
 
-Stage changes go into `history` with a timestamp, and every write rebuilds the index. A move from `tests-first` to `build` is refused when git shows files changed since the `tests-first` stage outside `testing.test_globs`, the plan folder, and `AGENTS/` (tooling, settings, and run state); without git it is recorded with `"unchecked"` and a warning. Entries that look like secrets are refused.
+The stages run in this order: `plan`, `accept`, `tests-first` (only when the user chose tests first at the plan's approval), `build`, then the steps the user picked after the build, in the order `test`, `review` with `human-review`, `deploy`, and last `done`. A change chose tests first when its `history` holds `tests-first`; `dev-build`'s script and the `dev-test-first` hook read that.
+
+Stage changes go into `history` with a timestamp, and every write rebuilds the index. A move from `tests-first` to `build` is refused when git shows files changed since the `tests-first` stage outside `testing.test_globs`, `testing.exempt_globs` (scratch and test-harness folders, default `_sandbox/**`, which `dev-test`'s target check and `dev-build`'s snapshot also never read), the plan folder, and `AGENTS/` (tooling, settings, and run state); without git it is recorded with `"unchecked"` and a warning. Entries that look like secrets are refused.
 
 ### Rebuild the index
 
@@ -114,19 +120,20 @@ Stage changes go into `history` with a timestamp, and every write rebuilds the i
 | `FINDINGS collect "<raw dir>" [--kind plan\|code]` | Merges the reviewer tables into `findings.json`, `findings.md` (for the scorer), and `high-impact.md` (Blocker or Critical, and Major, for the verifier); refuses unknown severities and duplicate IDs; merges two findings with the same location and quote into one, which tally lists as a duplicate; skips `declined.md`, `fix-now.md`, `inspection.md`, `workbook-statements.md` |
 | `FINDINGS tally "<raw dir>" --round <n> --out "<file>" [--kind plan\|code] [--threshold 80] [--title] [--change-id] [--size] [--diff] [--changed <changed.json>] [--inspection <file>]` | Applies scores and verdicts (every Score a whole number from 0 to 100, else it stops and names the rows) and writes the round's review from the [plan-review](assets/templates/plan-review.md) or [review](assets/templates/review.md) shape; for code, `--changed` sends findings on unchanged lines to the appendix (spec and process findings excepted) and `--inspection` fills Test inspection; `clean` is true when no Blocker, Critical, or Major is kept. Will not overwrite filled-in resolutions without `--force` |
 | `FINDINGS check "<review file>"` | Lists kept findings still without a resolution (plan: `fixed:`, `decided:`, `asked:`, `declined:`; code: `fix now`, `later`, `decline`) |
+| `FINDINGS resolve "<review file>" --from <file.json>` (or `--id <ID> --value "<text>"`) | Writes each finding's Resolution (plan) or Your choice (code) cell from a JSON object `{"<ID>": "<value>"}` written with the Write tool; refuses a value that does not start with an allowed word, escapes pipes, and reports the IDs not found and what `check` still lists. Use it instead of an inline script |
 | `FINDINGS stop "<change folder>" [--prefix plan-review] [--clean-rounds 2] [--max-rounds 5]` | Reads every round's Result line: `stop` is `clean`, `cap`, or `continue`, and `last_clean` says whether the last round was clean |
 
 ## Plan folder contract
 
-- **File tools only.** Write and edit every document in a change folder, in `AGENTS/` (`settings.json`, `lessons.md`, `workbooks/`, `state/` with `install.md`), and each `TESTING.md` with the file tools (Write, Edit), never through a shell redirect, heredoc, or here-string: `dev-safe-target` denies a command whose text names a production marker, and these documents often name one. A script that writes its own file is not affected.
+- **File tools only.** Write and edit every document in a change folder, in `AGENTS/` (`settings.json`, `workbooks/`, `state/` with `install.md` and `lessons.md`), and each `TESTING.md` with the file tools (Write, Edit), never through a shell redirect, heredoc, or here-string: `dev-safe-target` denies a command whose text names a production marker, and these documents often name one. A script that writes its own file is not affected.
 - One folder, `AGENTS/plans/` by default (`plan_folder`, a path relative to the workspace root), with one subfolder per change named `<YYYY-MM-DD>-<slug>`.
 - A change folder holds `state.json` (written only by the script) and the documents the stages write: `questions.md`, `plan.md`, `plan-review-<round>.md`, `plan.html`, `wi/<n>.md`, `test-map.md` (or `test-map-<n>.md` per work item), `test-run-<n>.md`, `build-<n>.md`, `review-<round>.md`, `learn-<round>.md`, `deploy-log.md`. Reviewers' raw replies go in `raw/<loop>-<round>/`, and `dev-build`'s snapshot and gate records in `raw/build-<n>/`.
 - The dev skills never archive, move, or delete a change folder: cleanup is the user's job; after it, rebuild the index.
-- Lessons go to `<workspace>/AGENTS/lessons.md`, one line each in the [lesson](assets/templates/lesson.md) format; `dev-learn` owns that file and removes each lesson once its fix is applied or declined.
+- Lessons go to `<workspace>/AGENTS/state/lessons.md`, one line each in the [lesson](assets/templates/lesson.md) format; `dev-learn` owns that file and removes each lesson once its fix is applied or declined.
 
 ## Templates
 
-Copy a template with the file tools, fill every `{placeholder}`, and keep every section. A section with nothing to say gets the stated placeholder ("none", "none found"), never removal, so every run has the same shape. Templates keep their own fixed shape, not the workspace's title and contents rules, except `TESTING.md`, which lives in the user's code and follows them.
+Copy a template with the file tools, fill every `{placeholder}`, and keep every section. A section with nothing to say gets the stated placeholder ("none", "none found"), never removal, so every run has the same shape. Templates keep their own fixed shape, not the workspace's title and contents rules, except the `TESTING.md` notes and their index, which live in the workspace's `AGENTS/test/` for people to read and follow them.
 
 | Template | Filled by | Saved as |
 | --- | --- | --- |
@@ -136,18 +143,23 @@ Copy a template with the file tools, fill every `{placeholder}`, and keep every 
 | [plan-review.md](assets/templates/plan-review.md) | `findings.py tally` for `dev-plan` | `<change>/plan-review-<round>.md` |
 | [review.md](assets/templates/review.md) | `findings.py tally` for `dev-review` | `<change>/review-<round>.md` |
 | [learn.md](assets/templates/learn.md) | `dev-learn` | `<change>/learn-<round>.md` |
-| [lesson.md](assets/templates/lesson.md) | `dev-learn` | a line in `<workspace>/AGENTS/lessons.md` |
+| [lesson.md](assets/templates/lesson.md) | `dev-learn` | a line in `<workspace>/AGENTS/state/lessons.md` |
 | [test-map.md](assets/templates/test-map.md) | `dev-test` Write route | `<change>/test-map.md`, or `test-map-<n>.md` per work item |
 | [test-run.md](assets/templates/test-run.md) | `dev-test` | `<change>/test-run-<n>.md` |
 | [build.md](assets/templates/build.md) | `dev-build` | `<change>/build-<n>.md` |
-| [TESTING.md](assets/templates/TESTING.md) | `dev-test` | `TESTING.md` in each directory that holds tests |
+| [TESTING.md](assets/templates/TESTING.md) | `dev-test` | `AGENTS/test/<repository>/<entry point>/TESTING.md`, one per repository and test entry point |
+| [TESTING-index.md](assets/templates/TESTING-index.md) | `dev-test` (`testing_md.py` rebuilds its link list) | `AGENTS/test/TESTING.md`, the index linking every notes file |
 
 `dev-deploy` keeps its own deploy-log template, because it also runs outside the dev process.
 
 ## Verify the output
 
 - **Deliverables:** the settings file, change folders with `state.json`, and `INDEX.md`, written by `devcore.py`; review rounds, by `findings.py`; the other documents, from the templates by the calling skill.
-- **Writes:** only `<workspace>/<plan_folder>/` and this plugin's `"howtoai-dev"` key in `<workspace>/AGENTS/settings.json` (other tools' keys are kept), plus the deny rules that [Setup](#setup) has `update-config` merge into `<workspace>/.claude/settings.json` after their own yes. Settings are written only after the user approves the preview.
-- Each command returned `"ok": true`. After setup, `DEVCORE settings` shows `"configured": true` and the approved values, and the workspace's `.claude/settings.json` holds each approved deny rule. After a state change, the change's `INDEX.md` row shows the new stage.
+- **Writes:** only `<workspace>/<plan_folder>/` and this plugin's `"howtoai-dev"` key in `<workspace>/AGENTS/settings.json` (other tools' keys are kept) and, with a team template, the same key in `AGENTS/settings.template.json`, plus the deny rules that [Setup](#setup) has `update-config` merge into `<workspace>/.claude/settings.json` after their own yes. Settings are written only after the user approves the preview.
+- Each command returned `"ok": true`. After setup, `DEVCORE settings` shows `"configured": true` and the approved values (with a team template, the template's `howtoai-dev` key holds them too, folders outside `AGENTS/` as placeholders), and the workspace's `.claude/settings.json` holds each approved deny rule. After a state change, the change's `INDEX.md` row shows the new stage.
 - After any change to a script, run `py -3 -I -B "${CLAUDE_SKILL_DIR}/evals/test_devcore.py"` and `py -3 -I -B "${CLAUDE_SKILL_DIR}/evals/test_findings.py"`; they work in temporary folders and touch no real settings.
-- This skill does not plan, test, build, review, deploy, hold technology rules, or clean up change folders. Send requested changes or problems with it to the `skill-builder` skill (`/skill-builder` in Claude Code), not by file path; if `skill-builder` is unavailable, agree the change with the user first, keep it as small as the problem needs, and check the skill afterwards.
+- This skill does not plan, test, build, review, deploy, hold technology rules, or clean up change folders.
+
+## Feedback
+
+Send requested changes or reported problems with this skill to the `skill-builder` skill (`/skill-builder` in Claude Code), not by file path. If `skill-builder` is unavailable, agree the change with the user first, keep it as small as the problem needs, and check the skill afterwards.

@@ -1,6 +1,6 @@
 ---
 name: dev-build
-description: Builds an approved howtoai-dev work item after its tests have failed first - the smallest change that makes them pass (a reuse-first ladder - is it needed at all, existing code, standard library, installed dependency, one line, and only then new code), the workbook rules for each touched language and tool, every changed line traced to the work item, and a gate of lint, format, and type-check commands, then the work item's tests. Leaves a build record with a skipped-or-unchecked footer for review. Stage 4 of the howtoai-dev process; also applies review findings marked fix now. Use when asked to build, implement, or code a dev-plan work item, to continue the build stage of a change, or to apply the fix-now findings of a code review.
+description: Builds an approved howtoai-dev plan or work item right after approval (or after its tests failed first, when the user chose tests first) - the smallest change that meets it (a reuse-first ladder - is it needed at all, existing code, standard library, installed dependency, one line, and only then new code), the workbook rules for each touched language and tool, every changed line traced to the work item, and a gate of lint, format, and type-check commands (then the work item's tests, when they were written first). Leaves a build record with a skipped-or-unchecked footer, then asks once whether to test, review, or deploy the change. Stage 4 of the howtoai-dev process; also applies review findings marked fix now. Use when asked to build, implement, or code a dev-plan work item, to continue the build stage of a change, or to apply the fix-now findings of a code review.
 compatibility: Needs Python 3 (standard library only), git, and the dev-core, dev-workbook, and dev-test skills from the same plugin; the project's own toolchain for its gate. The test-first and safe-target hooks run in Claude Code when the howtoai-dev plugin is installed; elsewhere the same rules apply as instructions only.
 ---
 
@@ -8,7 +8,7 @@ compatibility: Needs Python 3 (standard library only), git, and the dev-core, de
 
 ## Goal
 
-Stage 4 of `howtoai-dev`. **Build** (after `dev-test`'s red check): the smallest product-code change that makes a work item's failing tests pass, chosen on [the ladder](#the-ladder), every hunk traced to an acceptance criterion or test-map row, through the gate (lint, format check, type-check, then the work item's tests); the stage then moves to `test`. **Fix** (after `dev-review`): the findings the user marked fix now, traced to their finding IDs. Each run leaves the code uncommitted in the working tree, `<change folder>/build-<n>.md` from `dev-core`'s [build template](../dev-core/assets/templates/build.md) with every section kept (it has its own fixed shape), and the snapshot and gate records `BUILD` writes in `<change folder>/raw/build-<n>/`.
+Stage 4 of `howtoai-dev`. **Build** (right after `dev-plan`'s approval, or after `dev-test`'s red check when the user chose tests first): the smallest product-code change that meets the plan or work item, chosen on [the ladder](#the-ladder), every hunk traced to an acceptance criterion, test-map row, or Verification row, through the gate (lint, format check, type-check, then the work item's tests when they were written first); then one question, [After the build](routes/build.md#after-the-build), picks which of test, review, and deploy follow, and the stage moves to the first one picked, or to `done`. **Fix** (after `dev-review`): the findings the user marked fix now, traced to their finding IDs. Each run leaves the code uncommitted in the working tree, `<change folder>/build-<n>.md` from `dev-core`'s [build template](../dev-core/assets/templates/build.md) with every section kept (it has its own fixed shape), and the snapshot and gate records `BUILD` writes in `<change folder>/raw/build-<n>/`.
 
 ## Before you start
 
@@ -28,11 +28,11 @@ Stage 4 of `howtoai-dev`. **Build** (after `dev-test`'s red check): the smallest
 
 | State or request | Route |
 | --- | --- |
-| Stage `build` whose latest red-check run in `test_runs` is `red`, or the user asks to build a work item of such a change | [Build](routes/build.md) |
+| Stage `build` of a change that did not choose tests first (no `tests-first` in its stage history), or whose latest red-check run in `test_runs` is `red`; or the user asks to build a work item of such a change | [Build](routes/build.md) |
 | Stage `human-review` and the latest `review-<round>.md` has findings marked fix now, or the user asks to apply them | [Fix](routes/fix.md) |
-| Stage `tests-first`, or stage `build` whose latest red-check run is missing or `red-failed` | Stop: the tests come first; hand back to `dev-test`'s Write route |
+| Stage `tests-first`, or stage `build` of a change that chose tests first whose latest red-check run is missing or `red-failed` | Stop: the user chose tests first; hand back to `dev-test`'s Write route |
 | Stage `plan` or `accept` | Stop: the plan is not approved yet; hand back to `dev-plan` |
-| Stage `test` or `review` | Stop: the build is done; hand on to `dev-test`'s Run route or `dev-review` |
+| Stage `test`, `review`, or `deploy` | Stop: the build is done; hand on to `dev-test`, `dev-review`, or `dev-deploy` |
 
 ## Core rules
 
@@ -45,11 +45,11 @@ Stage 4 of `howtoai-dev`. **Build** (after `dev-test`'s red check): the smallest
 - **Secrets at run time.** Code that needs a secret the project's own store does not cover reads it as [Secrets for local tools](../dev-core/references/secrets.md) says, never prints or logs it, and never asks for it in chat; a secret pasted into chat is handled as that page says.
 - **The project's own commands.** The gate runs only the commands saved in `build.gate`, through `BUILD gate`; the tests run through `dev-test`. Never ad-hoc commands.
 - **Numbers from scripts.** Hunks, trace, gate, and test results come from `BUILD` and `dev-test`, never from your own reading of a diff or log.
-- **No commits.** Never commit, push, branch, or open a pull request; `dev-deploy` commits. Outside the working tree and the change folder, write only the gate settings in `<workspace>/AGENTS/settings.json` after the user approves them, and the git objects of the snapshot (no commit, branch, or index change).
+- **No commits.** Never commit, push, branch, or open a pull request; `dev-deploy` drafts the commit message and the pull request, and the user commits. Outside the working tree and the change folder, write only the gate settings in `<workspace>/AGENTS/settings.json` after the user approves them, and the git objects of the snapshot (no commit, branch, or index change).
 - **State** goes through `DEVCORE`: each workbook use as `append.receipts`, each approval (gate settings, a pre-existing gate failure, a protected path) as `append.approvals`, each finished run as `append.builds`, and the stage.
 - **Chat:** one line per step, every question as its own message, no raw JSON. The closing report gives the result, the hunks and what they trace to, the gate, the Skipped or unchecked lines, and the next stage.
 
-Tracing is by hunk, not meaning (`dev-review` checks meaning), and callers found by search can miss dynamic calls, which go under Skipped or unchecked. The hooks run only in Claude Code with the plugin installed; elsewhere these rules hold as instructions only. Changes to this skill go to `skill-builder` (not by file path; if it is unavailable, agree the change with the user first), process lessons to `dev-learn`, and technology facts to `dev-workbook`.
+Tracing is by hunk, not meaning (`dev-review` checks meaning), and callers found by search can miss dynamic calls, which go under Skipped or unchecked. The hooks run only in Claude Code with the plugin installed; elsewhere these rules hold as instructions only. Process lessons go to `dev-learn`, and technology facts to `dev-workbook`.
 
 ## The ladder
 
@@ -74,7 +74,8 @@ While you climb:
 
 Before the closing report:
 
-- `BUILD check "<change folder>" --n <n>` returns `"passed": true`: every hunk traced once, every trace ID real, no protected or test file changed without approval, every gate command passed on the final code (or failed before and after with the user's approval), and, on the Build route, a green work-item test run after the last gate run (on the Fix route that check is listed under `skipped`).
+- `BUILD check "<change folder>" --n <n>` returns `"passed": true`: every hunk traced once, every trace ID real, no protected or test file changed without approval, every gate command passed on the final code (or failed before and after with the user's approval), and, on the Build route of a change that chose tests first, a green work-item test run after the last gate run (on the Fix route, and without tests first, that check is listed under `skipped`).
+- After the last work item: the after-build approval in `DEVCORE state`, and the stage it names.
 - `build-<n>.md` has no `{placeholder}` left and at least one line under Skipped or unchecked.
 - `DEVCORE state` shows the build in `builds` and the new stage.
 - A stopped build (fix-round cap, a declined approval) also writes `build-<n>.md` with Result `stopped`, records the build as `stopped`, and keeps the stage `build`.
@@ -88,3 +89,7 @@ Before the closing report:
 | The format check fails on files the build did not touch (the baseline already failed) | Ask whether to go on; on a yes, record the approval with `build` and `gate`, and list it under Skipped or unchecked |
 | `--command must equal the configured command` | Copy it from `build.gate`; to change the gate, ask and save it through `DEVCORE setup` |
 | A test still fails after `build.max_fix_rounds` rounds | Stop and report; the user decides whether the plan or the test changes |
+
+## Feedback
+
+Send requested changes or reported problems with this skill to the `skill-builder` skill (`/skill-builder` in Claude Code), not by file path. If `skill-builder` is unavailable, agree the change with the user first, keep it as small as the problem needs, and check the skill afterwards.

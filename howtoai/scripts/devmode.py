@@ -26,8 +26,18 @@ Commands
       written into the key. The plugins folder may instead be the absolute path of an existing
       howtoai-mods clone (shared with the workspace that owns it; the pointer then stays on that
       workspace). An option left out keeps the current value. Never runs git init, add, or
-      commit. A workspace root with no repository whose direct subfolders hold repositories is a
-      multi-repo layout: its root files are notes, not Git problems.
+      commit. AGENTS counts as under Git only when it or the workspace folder is a repository.
+  settings --workspace <path> [--local NAME=FOLDER ...] [--write]
+      Builds <workspace>/AGENTS/settings.json from the shared AGENTS/settings.template.json, when
+      the workspace has one. The template holds the team's values; a folder that differs per
+      computer is a <local:NAME> placeholder inside a value, described under the template's
+      "$local" key (about, and optional default folder, remote, may_be_missing). Each NAME is
+      filled from --local, else the answer saved in settings.json's "$local" key, else the one
+      direct subfolder whose origin remote ends with "remote", else "default" when that folder
+      exists (or may_be_missing is true); folders are relative to the workspace, without '..'.
+      Lists the names still missing and writes nothing until there are none. Template keys
+      replace the file's; the "howtoai" key and keys the template lacks are kept. Previews a
+      diff; writes only with --write.
   link --source <skill folder or agent .md file> [--into global|workspace] [--workspace <path>]
       [--harness claude|agents|copilot] [--replace-link] [--write]
       Previews the link for one skill (<root>/skills/<name>) or agent (<root>/agents/<name>.md);
@@ -46,6 +56,13 @@ Commands
   agents-md --workspace <path> [--replace-baseline] [--write]
       Previews adding the Markdown conventions block (read from skill-audit's reference)
       to the workspace's AGENTS.md. A block that differs is kept unless --replace-baseline.
+  child-agents --workspace <path> [--write]
+      For each repository in the settings' "workspace.repositories" (folders relative to the
+      workspace), previews the pointer line to the workspace's AGENTS.md at the top of the
+      repository's AGENTS.md (a minimal one is created when missing) and, where the repository
+      has one, of its CLAUDE.md (or .claude/CLAUDE.md), tracked by Git or not; each file Git does
+      not track is added to the repository's .gitignore unless Git already ignores it. Writes
+      only with --write.
 
 --claude-dir replaces ~/.claude, for tests.
 """
@@ -77,6 +94,9 @@ REPARSE_MOUNT_POINT = 0xA0000003
 BASELINE_HEADING = "Markdown conventions"
 SETTINGS_FILE = "settings.json"  # the workspace's shared AGENTS/settings.json, one top-level key per tool
 SETTINGS_KEY = "howtoai"        # this plugin's key in it
+TEMPLATE_FILE = "settings.template.json"  # the shared values, tracked; settings.json is built from it per computer
+LOCAL_KEY = "$local"            # in the template: each local folder's description; in settings.json: the answers
+LOCAL_TOKEN = re.compile(r"<local:([A-Za-z0-9._-]+)>")
 HARNESS_FOLDERS = (".claude", ".agents", ".copilot")
 
 
@@ -267,6 +287,10 @@ def settings_path(ws):
     return os.path.join(agents_dir(ws), SETTINGS_FILE)
 
 
+def template_path(ws):
+    return os.path.join(agents_dir(ws), TEMPLATE_FILE)
+
+
 def read_settings_file(ws):
     """(path, the whole shared settings object or None when there is no file). A file that is not a
     JSON object is refused, because writing to it would lose other tools' settings."""
@@ -334,7 +358,7 @@ def resolved_paths(ws, setting):
     src = os.path.normpath(os.path.join(ws, setting["source_folder"]))
     plugins = os.path.normpath(os.path.join(ws, setting["plugins_folder"]))
     return {"workspace": ws, "source": src, "skills": os.path.join(src, "skills"), "agents": os.path.join(src, "agents"),
-            "docs": os.path.join(src, "docs"), "plugins": plugins,
+            "docs": os.path.join(src, "docs"), "state": os.path.join(agents_dir(ws), "state"), "plugins": plugins,
             "plugins_shared": not inside(plugins, ws)}
 
 
@@ -351,37 +375,82 @@ def repo_root(path):
 
 
 def git_health(ws, setting):
-    """Whether Git covers the files (AGENTS/settings.json, and with dev mode on the source and plugins folders);
-    None without a valid setting. Git is not a setting: dev mode on needs ok here before linking. Read-only."""
+    """Whether Git covers the files (AGENTS/settings.json, or AGENTS/settings.template.json when the workspace
+    shares one, and with dev mode on the source and plugins folders); None without a valid setting. With a
+    template, settings.json holds this computer's folders, so it must be ignored instead. Git is not a
+    setting: dev mode on needs ok here before linking. Read-only."""
     if not ws or not setting:
         return None
     git = shutil.which("git")
     problems = [] if git else ["Git is not installed (Windows: winget install Git.Git)."]
-    targets = [("settings", settings_path(ws), False)]
+    shared = template_path(ws) if os.path.isfile(template_path(ws)) else settings_path(ws)
+    targets = [("settings", shared, False)]
+    own = settings_path(ws)
+    own_root = repo_root(own) if shared != own else None
+    if own_root and not inside(own_root, ws):
+        own_root = None  # a repository above the workspace does not count
+    if git and own_root:
+        r = subprocess.run([git, "-c", "core.fsmonitor=false", "-C", own_root, "check-ignore", "-q", "--",
+                            os.path.relpath(os.path.realpath(own), own_root)], capture_output=True, text=True,
+                           errors="replace")
+        if r.returncode == 1:
+            problems.append("%s holds this computer's folders and must not be shared, because %s is: add %s to "
+                            "the .gitignore of %s, and stop tracking it (git rm --cached) if it is tracked."
+                            % (own, TEMPLATE_FILE, SETTINGS_FILE, own_root))
+        elif r.returncode != 0:
+            problems.append("%s could not be checked in %s: %s" % (own, own_root, r.stderr.strip()))
     if setting["dev_mode"]:
         paths = resolved_paths(ws, setting)
         targets += [(key, paths[key], True) for key in ("skills", "agents", "docs", "plugins")]
     repos, notes = {}, []
-    subrepos = [] if repo_root(ws) else nested_repos(ws)
-    for key, path, is_folder in targets:
+    ws_repo = os.path.exists(os.path.join(ws, ".git"))
+    subrepos = [] if ws_repo else nested_repos(ws)  # a repository above the workspace does not make it single-repo
+
+    def counted_root(path):
+        """The repository that counts for a path in the workspace: one at the workspace folder or below it
+        (AGENTS's own, the workspace's, or a clone inside them); a repository above the workspace does not."""
         root = repo_root(path)
+        return root if root and (not inside(path, ws) or inside(root, ws)) else None
+
+    def ignored(path, root, is_folder):
+        """0 ignored, 1 not ignored, else the failed check-ignore (git check-ignore's own codes)."""
+        probe = os.path.join(os.path.realpath(path), ".devmode-probe") if is_folder else os.path.realpath(path)
+        return subprocess.run([git, "-c", "core.fsmonitor=false", "-C", root, "check-ignore", "-q", "--",
+                               os.path.relpath(probe, root)], capture_output=True, text=True, errors="replace")
+
+    agents = agents_dir(ws)
+    agents_repo = counted_root(agents)
+    agents_ignored = bool(git and agents_repo and not same(agents, agents_repo)
+                          and ignored(agents, agents_repo, True).returncode == 0)
+    agents_git = {"folder": agents, "repo": None if agents_ignored else agents_repo, "fixes": []}
+    if agents_ignored:
+        # the workspace repository leaves AGENTS out, so AGENTS needs its own
+        agents_git["fixes"] = ["agents"]
+        problems.append("%s is ignored by the workspace repository %s. Set up Git in %s, or remove it from that "
+                        "repository's .gitignore." % (agents, agents_repo, agents))
+    elif not agents_repo:
+        # one question in the install: Git in AGENTS, or (only when no subfolder is a repository) the workspace
+        agents_git["fixes"] = ["agents"] + ([] if subrepos else ["workspace"])
+        problems.append("%s has no Git repository: neither it nor the workspace folder %s is one (a repository "
+                        "above the workspace does not count). Set up Git in %s%s." % (
+                            agents, ws, agents, "" if subrepos else ", or in the workspace folder instead"))
+    for key, path, is_folder in targets:
+        root = counted_root(path)
         repos[key] = root
-        if not root and subrepos and inside(path, ws):
-            notes.append("%s is at the workspace root, outside its repositories, so it stays local: %s" % (key, path))
-        elif not root:
-            problems.append("%s is not in a Git repository: %s" % (key, path))
+        if agents_git["fixes"] and inside(path, agents) and not (root and inside(root, agents) and not same(root, ws)):
+            continue  # already named by the AGENTS problem above; a clone with its own repository is still checked
+        if not root:
+            problems.append("%s is not in a Git repository of the workspace: %s" % (key, path))
         elif key == "plugins" and not os.path.isdir(path):
             notes.append("plugins is not cloned yet, so its own repository is checked after the clone: %s" % path)
         elif git and not same(path, root):
-            probe = os.path.join(os.path.realpath(path), ".devmode-probe") if is_folder else os.path.realpath(path)
-            r = subprocess.run([git, "-c", "core.fsmonitor=false", "-C", root, "check-ignore", "-q", "--",
-                                os.path.relpath(probe, root)], capture_output=True, text=True, errors="replace")
+            r = ignored(path, root, is_folder)
             if r.returncode == 0:
                 problems.append("%s is ignored by the repository %s: %s" % (key, root, path))
             elif r.returncode != 1:
                 problems.append("%s could not be checked in %s: %s" % (key, root, r.stderr.strip()))
     return {"ok": not problems, "required": bool(setting["dev_mode"]), "problems": problems, "notes": notes, "repos": repos,
-            "layout": "multi-repo" if subrepos else "single-repo", "nested_repos": subrepos}
+            "agents_git": agents_git, "layout": "multi-repo" if subrepos else "single-repo", "nested_repos": subrepos}
 
 
 def load_setting(a, workspace=None):
@@ -757,6 +826,305 @@ def cmd_agents_md(a):
     out(res)
 
 
+# ---- child AGENTS.md in the workspace's repositories --------------------------------------
+
+POINTER_TEXT = "Higher-level and project instructions are in"
+POINTER_RE = re.compile(r"^>\s*" + re.escape(POINTER_TEXT) + r"\b")
+
+
+def pointer_line(link):
+    return "> %s [%s](%s): read it first." % (POINTER_TEXT, link, link)
+
+
+def git_run(repo, *args):
+    git = shutil.which("git")
+    if not git:
+        raise Refused("Git is needed to tell which files a repository tracks. Install it and run again.")
+    return subprocess.run([git, "-c", "core.fsmonitor=false", "-C", repo] + list(args),
+                          capture_output=True, text=True, errors="replace")
+
+
+def git_check(repo, *args):
+    """True for exit 0, False for exit 1; any other exit is a Git error, never read as an answer."""
+    r = git_run(repo, *args)
+    if r.returncode not in (0, 1):
+        raise Refused("git %s failed in %s: %s" % (args[0], repo, r.stderr.strip()))
+    return r.returncode == 0
+
+
+def child_stub(title, line, text):
+    return ["# " + title, "", line, "", "## Contents", "", "- [This repository](#this-repository)", "",
+            "## This repository", "", text]
+
+
+def with_pointer(lines, line):
+    """(new lines, action): the pointer line directly under the title (after any frontmatter)."""
+    for i, cur in enumerate(lines[:40]):
+        if POINTER_RE.match(cur):
+            return (lines, "none") if cur.strip() == line else (lines[:i] + [line] + lines[i + 1:], "replace")
+    plain = [l.lstrip("\ufeff") for l in lines]  # a byte-order mark hides the title or frontmatter
+    start = 0
+    if plain and plain[0].strip() == "---":
+        ends = [i for i in range(1, len(plain)) if plain[i].strip() == "---"]
+        start = ends[0] + 1 if ends else 0
+    title, fence = None, False
+    for i in range(start, len(plain)):
+        if plain[i].lstrip().startswith(("```", "~~~")):
+            fence = not fence
+        elif not fence and plain[i].startswith("# "):
+            title = i
+            break
+    at = title + 1 if title is not None else start
+    head = [""] if title is not None else []
+    tail = [""] if at < len(lines) and lines[at].strip() else []  # a blank line, or the next text joins the quote
+    return lines[:at] + head + [line] + tail + lines[at:], "insert"
+
+
+def cmd_child_agents(a):
+    ws = os.path.abspath(os.path.expanduser(a.workspace))
+    path, data = read_settings_file(ws)
+    if data is None:
+        raise Refused("No %s. Build it first with the settings command." % path)
+    repos = (data.get("workspace") or {}).get("repositories") if isinstance(data.get("workspace"), dict) else None
+    res = {"ok": True, "write": bool(a.write), "settings": path, "repositories": [], "changed": False, "written": False}
+    if not repos:
+        res["note"] = "No workspace.repositories in the settings: nothing to do."
+        out(res)
+        return
+    if not isinstance(repos, list) or not all(isinstance(r, str) for r in repos):
+        raise Refused('"workspace.repositories" in %s must be a list of folders relative to the workspace.' % path)
+    parent = os.path.join(ws, "AGENTS.md")
+    if not os.path.isfile(parent):
+        raise Refused("The workspace has no AGENTS.md (%s) for the repositories to point to." % parent)
+    plans = []
+    for rel in repos:
+        if LOCAL_TOKEN.search(rel):
+            raise Refused("%s still has %s. Run the settings command first." % (path, rel))
+        repo = os.path.normpath(os.path.join(ws, check_relative("repository", rel)))
+        entry = {"repository": rel.replace("\\", "/"), "files": [], "ignore": []}
+        res["repositories"].append(entry)
+        if not os.path.isdir(repo):
+            entry["state"] = "missing"
+            continue
+        if not os.path.exists(os.path.join(repo, ".git")):
+            entry["state"] = "not a repository"
+            continue
+        entry["state"] = "ok"
+        line = pointer_line(os.path.relpath(parent, repo).replace(os.sep, "/"))
+        name = os.path.basename(repo)
+        wanted = [("AGENTS.md", child_stub(name, line, "Only instructions that belong to this repository go here. "
+                                                       "This file stays on this computer: it is listed in "
+                                                       "its `.gitignore`, so Git ignores it."))]
+        # Claude Code reads no AGENTS.md where a CLAUDE.md exists, so an existing CLAUDE.md gets the line too.
+        wanted += [(n, None) for n in ("CLAUDE.md", ".claude/CLAUDE.md") if os.path.isfile(os.path.join(repo, n))]
+        for fname, stub in wanted:
+            fpath = os.path.join(repo, fname)
+            # The link is relative to the file itself, so .claude/CLAUDE.md gets one more '../'.
+            line = pointer_line(os.path.relpath(parent, os.path.dirname(fpath)).replace(os.sep, "/"))
+            tracked = git_check(repo, "ls-files", "--error-unmatch", "--", fname)
+            f = {"file": fname, "tracked": tracked}
+            if os.path.isfile(fpath):
+                with open(fpath, encoding="utf-8", newline="") as fh:
+                    original = fh.read()
+                before = original.splitlines()
+                after, action = with_pointer(before, line)
+            else:
+                original, before, after, action = "", [], stub, "create"
+            f["action"] = action
+            if action != "none" and tracked:
+                f["note"] = "Git tracks this file, so the change shows in git status; it is committed only by the user."
+            if action != "none":
+                f["diff"] = "\n".join(difflib.unified_diff(before, after, fname, fname + " (new)", lineterm=""))
+                plans.append((fpath, original, after))
+            if not tracked and not git_check(repo, "check-ignore", "-q", "--", fname):
+                entry["ignore"].append("/" + fname)
+            entry["files"].append(f)
+        if entry["ignore"]:
+            gitignore = os.path.join(repo, ".gitignore")
+            entry["gitignore"] = gitignore
+            old = ""
+            if os.path.isfile(gitignore):
+                with open(gitignore, encoding="utf-8", newline="") as fh:
+                    old = fh.read()
+            before = old.splitlines()
+            if old and not old.endswith("\n"):
+                old += "\n"  # so the file ends with a newline after the new entries
+            lines = before + (["", "# Local agent instructions (howtoai install)"] if before else []) + entry["ignore"]
+            entry["gitignore_diff"] = "\n".join(difflib.unified_diff(before, lines, ".gitignore", ".gitignore (new)", lineterm=""))
+            plans.append((gitignore, old, lines))
+    res["changed"] = bool(plans)
+    if a.write and plans:
+        for fpath, original, lines in plans:
+            os.makedirs(os.path.dirname(fpath), exist_ok=True)
+            write_text(fpath, original, lines)
+        res["written"] = True
+    out(res)
+
+
+# ---- settings from the template -----------------------------------------------------------
+
+def read_template(ws):
+    """(path, template object or None when there is none). Refuses a template that cannot be used."""
+    path = template_path(ws)
+    if not os.path.isfile(path):
+        return path, None
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        raise Refused("%s cannot be read: %s." % (path, e))
+    if not isinstance(data, dict):
+        raise Refused("%s must hold a JSON object with one key per tool." % path)
+    local = data.get(LOCAL_KEY, {})
+    if not isinstance(local, dict):
+        raise Refused('"%s" in %s must be an object: one entry per local folder.' % (LOCAL_KEY, path))
+    for name, spec in local.items():
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", name) or not isinstance(spec, dict) \
+                or not isinstance(spec.get("about"), str):
+            raise Refused('"%s.%s" in %s must be an object with an "about" text.' % (LOCAL_KEY, name, path))
+    used = tokens_in({k: v for k, v in data.items() if k != LOCAL_KEY})
+    undeclared = sorted(used - set(local))
+    if undeclared:
+        raise Refused("%s uses %s without describing it under \"%s\"." % (
+            path, ", ".join("<local:%s>" % n for n in undeclared), LOCAL_KEY))
+    return path, data
+
+
+def tokens_in(value):
+    if isinstance(value, str):
+        return set(LOCAL_TOKEN.findall(value))
+    if isinstance(value, dict):
+        return set().union(*[tokens_in(v) for v in value.values()]) if value else set()
+    if isinstance(value, list):
+        return set().union(*[tokens_in(v) for v in value]) if value else set()
+    return set()
+
+
+def fill_tokens(value, answers):
+    if isinstance(value, str):
+        return LOCAL_TOKEN.sub(lambda m: answers[m.group(1)], value)
+    if isinstance(value, dict):
+        return {k: fill_tokens(v, answers) for k, v in value.items()}
+    if isinstance(value, list):
+        return [fill_tokens(v, answers) for v in value]
+    return value
+
+
+def origin_url(folder):
+    """The folder's origin remote from its Git config (no network), or None."""
+    git = shutil.which("git")
+    if not git or not os.path.exists(os.path.join(folder, ".git")):
+        return None
+    r = subprocess.run([git, "-c", "core.fsmonitor=false", "-C", folder, "config", "--get", "remote.origin.url"],
+                       capture_output=True, text=True, errors="replace")
+    return (r.stdout.strip() or None) if r.returncode == 0 else None
+
+
+def local_folder(name, value):
+    """A local folder answer: relative to the workspace, not empty, no drive letter, no '..'."""
+    v = check_relative(name, str(value))
+    if not v or re.match(r"^[A-Za-z]:", v):
+        raise BadArgs("%s must be a folder inside the workspace, given relative to it: %r" % (name, value))
+    return v
+
+
+def find_local(ws, spec):
+    """(folder relative to the workspace, how it was found) or (None, None): first a direct subfolder whose
+    origin remote ends with spec["remote"] (only when exactly one does; ".../_git/App" never matches
+    ".../_git/App-Docs"), then spec["default"] when that folder exists, or when spec["may_be_missing"] is true."""
+    remote = spec.get("remote")
+    if isinstance(remote, str) and remote.strip("/"):
+        want = "/" + remote.strip("/").lower()
+        hits = []
+        for name in sorted(os.listdir(ws)):
+            d = os.path.join(ws, name)
+            url = origin_url(d) if os.path.isdir(d) else None
+            url = re.sub(r"\.git$", "", url.rstrip("/")).lower() if url else ""
+            url = re.sub(r"^[^/@]*@", "", url.split("://", 1)[-1])  # without the scheme and any user name
+            if url and ("/" + url).endswith(want):
+                hits.append(name)
+        if len(hits) == 1:
+            return hits[0], "remote"
+    default = spec.get("default")
+    if isinstance(default, str) and default.strip():
+        value = local_folder("default", default)
+        if os.path.isdir(os.path.join(ws, value)) or spec.get("may_be_missing") is True:
+            return value, "default"
+    return None, None
+
+
+def cmd_settings(a):
+    ws = os.path.abspath(os.path.expanduser(a.workspace))
+    if not os.path.isdir(ws):
+        raise BadArgs("The workspace folder does not exist: %s" % ws)
+    tpath, template = read_template(ws)
+    path, data = read_settings_file(ws)
+    res = {"ok": True, "write": bool(a.write), "workspace": ws, "template_file": tpath, "settings_file": path,
+           "template_exists": template is not None, "written": False}
+    if template is None:
+        res.update(complete=True, changed=False, diff="", note="No %s here: %s is not built from a template."
+                   % (TEMPLATE_FILE, SETTINGS_FILE))
+        out(res)
+    local = template.get(LOCAL_KEY, {})
+    given = {}
+    for item in a.local or []:
+        name, sep, value = item.partition("=")
+        if not sep or name not in local:
+            raise BadArgs("--local takes NAME=FOLDER with a NAME the template describes (%s): %s"
+                          % (", ".join(sorted(local)) or "none", item))
+        given[name] = local_folder("--local " + name, value)
+    current = dict(data or {})
+    saved = current.get(LOCAL_KEY) if isinstance(current.get(LOCAL_KEY), dict) else {}
+    answers, found, missing = {}, [], []
+    for name in sorted(local):
+        spec = local[name]
+        if name in given:
+            value, how = given[name], "given"
+        elif isinstance(saved.get(name), str) and saved[name].strip():
+            value, how = local_folder("saved answer " + name, saved[name]), "saved"
+        else:
+            value, how = find_local(ws, spec)
+        if value is None:
+            missing.append({"name": name, "about": spec["about"], "default": spec.get("default"),
+                            "remote": spec.get("remote")})
+            continue
+        answers[name] = value
+        found.append({"name": name, "folder": value, "found_by": how,
+                      "exists": os.path.isdir(os.path.join(ws, value))})
+    res.update(found=found, missing=missing, complete=not missing)
+    skipped = [k for k in template if k == SETTINGS_KEY]
+    if skipped:
+        res["skipped_keys"] = skipped  # the howtoai key is each computer's own install choice
+    if missing:
+        res.update(changed=False, diff="")
+        if a.write:
+            raise Refused("%d local folder(s) still have no answer: %s. Pass each with --local NAME=FOLDER."
+                          % (len(missing), ", ".join(m["name"] for m in missing)), **res)
+        out(res)
+    new = {}
+    for key, value in template.items():
+        if key not in (LOCAL_KEY, SETTINGS_KEY):
+            new[key] = fill_tokens(value, answers)
+    res["replaced_keys"] = sorted(k for k in new if k in current and current[k] != new[k])
+    res["kept_keys"] = [k for k in current if k not in new and k != LOCAL_KEY]
+    for key in res["kept_keys"]:
+        new[key] = current[key]
+    new[LOCAL_KEY] = {name: answers[name] for name in sorted(answers)}
+    before = json_text(data) if data is not None else ""
+    after = json_text(new)
+    res["changed"] = after != before
+    res["diff"] = "\n".join(difflib.unified_diff(before.splitlines(), after.splitlines(), "AGENTS/settings.json",
+                                                 "AGENTS/settings.json (new)", lineterm="")) if res["changed"] else ""
+    if a.write and res["changed"]:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            f.write(after)
+        os.replace(tmp, path)
+        res["written"] = True
+    out(res)
+
+
 # ---- main ---------------------------------------------------------------------------------
 
 def main():
@@ -783,16 +1151,24 @@ def main():
     u = sub.add_parser("unlink")
     u.add_argument("--dest", required=True)
     u.add_argument("--write", action="store_true")
+    g = sub.add_parser("settings")
+    g.add_argument("--workspace", required=True)
+    g.add_argument("--local", action="append", metavar="NAME=FOLDER",
+                   help="this computer's folder for one of the template's local names, relative to the workspace")
+    g.add_argument("--write", action="store_true")
     sub.add_parser("check-deps")
     m = sub.add_parser("agents-md")
     m.add_argument("--workspace", required=True)
     m.add_argument("--replace-baseline", action="store_true")
     m.add_argument("--write", action="store_true")
+    c = sub.add_parser("child-agents")
+    c.add_argument("--workspace", required=True)
+    c.add_argument("--write", action="store_true")
     a = p.parse_args()
     a.claude_dir = os.path.abspath(os.path.expanduser(a.claude_dir))
     try:
-        {"status": cmd_status, "set": cmd_set, "link": cmd_link, "unlink": cmd_unlink, "check-deps": cmd_check_deps,
-         "agents-md": cmd_agents_md}[a.command](a)
+        {"status": cmd_status, "set": cmd_set, "settings": cmd_settings, "link": cmd_link, "unlink": cmd_unlink,
+         "check-deps": cmd_check_deps, "agents-md": cmd_agents_md, "child-agents": cmd_child_agents}[a.command](a)
     except BadArgs as e:
         out({"ok": False, "error": str(e)}, 2)
     except Refused as e:

@@ -4,6 +4,7 @@
 
 - [Checks](#checks)
 - [Skills line](#skills-line)
+- [Builder rule line](#builder-rule-line)
 
 ## Checks
 
@@ -20,9 +21,17 @@
 | H7 | workspace | `json {workspace}/AGENTS/settings.json :: howtoai` | command | `py -3 -I -B "{plugin}/scripts/devmode.py" status --workspace "{workspace}"` | exit 0, the setting is valid, links are fine, and when `git.required` is true `git.problems` is empty | Follow the fix each problem names in INSTALL.md. |
 | H8 | global | `exists {global}/scheduled-tasks/skill-audit-weekly` | allow | `{global}/settings.json` | `Skill(skill-audit) or Skill(howtoai:skill-audit)` | Follow INSTALL.md's Allow the weekly audit: show the user the exact line, which the user adds. |
 | H9 | workspace | `json {workspace}/AGENTS/settings.json :: howtoai` | line | `{workspace}/AGENTS.md` | `#Skills line` | Show any old howtoai line and replace it, so `## Installed skills` holds this one line. |
+| H10 | workspace | `json {workspace}/AGENTS/settings.json :: workspace/repositories` | command | `py -3 -I -B "{plugin}/scripts/devmode.py" child-agents --workspace "{workspace}"` | exit 0 and `changed` false: every listed repository has the pointer line and its `.gitignore` entries | Run INSTALL.md's Point the repositories to the workspace. |
+| H11 | workspace | `json {workspace}/AGENTS/settings.json :: howtoai` | line | `{workspace}/AGENTS.md` | `#Builder rule line` | Add the line to `## Rules for agents`, after the `dev-library` and `dev-plan` lines when they are there, else as its first entry; when that section is missing, add it as the first section after `## Contents`, with its Contents entry first. Show any older rule there about `skill-builder` and replace it, because the check reports an older wording as missing, not as different. |
 
 ## Skills line
 
 ```markdown
-- `howtoai` - the HowToAI skill tools (skill-builder, skill-finder, skill-audit, skill-design, brain-dump, grilling, handover): build or change any skill, agent, or tool with `skill-builder`. Tools live in `AGENTS/`, harness folders hold only links, settings in `AGENTS/settings.json`.
+- `howtoai` - the HowToAI skill tools (skill-builder, skill-finder, skill-audit, skill-design, brain-dump, grilling, handover). Tools live in `AGENTS/`, harness folders hold only links, settings in `AGENTS/settings.json`.
+```
+
+## Builder rule line
+
+```markdown
+- **Skill, tool, and process work starts with `skill-builder`.** Creating or changing a skill, agent, hook, plugin, or repeatable procedure goes through `skill-builder`.
 ```

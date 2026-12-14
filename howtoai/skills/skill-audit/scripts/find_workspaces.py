@@ -7,7 +7,7 @@ folder, keeps the working folders that still exist, and prints them as JSON
 with the skipped ones and the reason. Writes nothing.
 
 Usage:
-  py -3 find_workspaces.py [--global-dir <folder>]
+  py -3 find_workspaces.py [--global-dir <folder>] [--records <folder>]
 """
 
 import argparse
@@ -20,8 +20,7 @@ import re
 import sys
 import tempfile
 
-SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXCLUSIONS = os.path.join(SKILL_DIR, "state", "exclusions.md")
+RECORDS = None  # set in main() from --records or the howtoai pointer
 MAX_LINES = 500  # "cwd" appears in the first entries of a session file
 
 # Throwaway folders the Claude apps create for one-off chats; never workspaces.
@@ -54,10 +53,25 @@ def session_cwd(history_dir):
     return None, None
 
 
+def records_dir(override=None):
+    """skill-audit's records: the folder given, else AGENTS/state/skill-audit/ in the
+    main development workspace that ~/.claude/howtoai/install.json names
+    (references/storage-conventions.md). None when there is no pointer yet."""
+    if override:
+        return os.path.abspath(os.path.expanduser(override))
+    try:
+        with open(os.path.join(os.path.expanduser("~"), ".claude", "howtoai", "install.json"), encoding="utf-8") as f:
+            ws = json.load(f).get("workspace")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return os.path.join(ws, "AGENTS", "state", "skill-audit") if ws else None
+
+
 def exclusion_patterns():
-    if not os.path.isfile(EXCLUSIONS):
+    path = os.path.join(RECORDS, "exclusions.md") if RECORDS else None
+    if not path or not os.path.isfile(path):
         return []
-    with open(EXCLUSIONS, encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         text = re.sub(r"^\s*(```|~~~).*?^\s*\1\s*$", "", f.read(), flags=re.M | re.S)
     return [m.group(1) for m in re.finditer(r"^\s*-\s+`([^`]+)`", text, re.M)]
 
@@ -70,7 +84,10 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="Find the Claude workspaces on this computer.")
     parser.add_argument("--global-dir", default=default_global_dir(), help="global Claude folder")
+    parser.add_argument("--records", help="skill-audit's records folder (default: AGENTS/state/skill-audit in the main development workspace)")
     args = parser.parse_args()
+    global RECORDS
+    RECORDS = records_dir(args.records)
     global_dir = os.path.abspath(os.path.expanduser(args.global_dir))
     projects = os.path.join(global_dir, "projects")
     if not os.path.isdir(projects):
@@ -101,7 +118,7 @@ def main():
         elif os.path.normcase(real) in (os.path.normcase(home), os.path.normcase(os.path.realpath(global_dir))):
             reason = "home or global folder, not a workspace"
         elif any(fnmatch.fnmatch(shown, p) or fnmatch.fnmatch(shown + "/", p) for p in patterns):
-            reason = "listed in state/exclusions.md"
+            reason = "listed in the exclusions record"
         elif not os.path.isdir(real):
             reason = "folder no longer exists"
         if reason:

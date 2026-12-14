@@ -7,7 +7,7 @@ From [The stages](../SKILL.md#the-stages) when the user asks to redesign, restyl
 ## Find the outdated outputs
 
 1. Run `py -3 "${CLAUDE_SKILL_DIR}/scripts/tokens.py" show` and note the current reference version `<N>` and date.
-2. Read [state/design-log.md](../state/design-log.md), or the log file the user names; paths in it are relative to the `PLUGIN/claude-plugin` repository, or to the log's own folder for a log the user names. If it is missing, say so, offer to seed it from the templates the user names, and stop.
+2. Read `<records>/design-log.md` ([Output](../SKILL.md#output)), or the log file the user names; paths in it are relative to the plugin repository that holds this skill, or to the log's own folder for a log the user names. If it is missing, say so, offer to seed it from the templates the user names, and stop.
 3. List every row whose reference version is a number lower than `<N>`. A row with a client profile is outdated also when that profile's **Updated** date is later than the row's date. Rows judged against `own style` are never listed.
 4. For each listed row, check that the output path still exists, and read its stamp; a stamp that disagrees with the log is shown in the list, and the stamp wins.
 
@@ -33,9 +33,9 @@ For each approved row, one at a time:
 
 ## Update the stamp and the log
 
-1. Set the stamp in each rebuilt template to `built from skill-design design-reference v<N> (<date>)`, `built from client profile <path> (<date>)`, or `built from studio design <slug> v<N> (<date>)`.
-2. In [state/design-log.md](../state/design-log.md), update each rebuilt row: today's date, `redesign` as the task, the new version, and the verdict.
-3. Where the template belongs to a skill or tool in `skill-builder`'s registry (`skill-builder/state/registry.md`), update the stamp in that row's Notes, so its Recall sees the rebuild.
+1. Set the stamp in each rebuilt template, in the form [Templates, not runtime](../references/surfaces.md#templates-not-runtime) gives.
+2. In the design log, update each rebuilt row: today's date, `redesign` as the task, the new version (a row still at `Block` keeps its old version), and the verdict.
+3. Where the template belongs to a skill or tool in `skill-builder`'s registry (`AGENTS/state/skill-builder/registry.md`), update the stamp in that row's Notes, so its Recall sees the rebuild.
 
 ## Report
 

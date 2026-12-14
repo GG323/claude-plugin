@@ -22,7 +22,7 @@ One row per thing the work item needed. Rungs: 1 not needed, 2 existing code, 3 
 
 ## Trace
 
-Every hunk `build.py hunks` lists has exactly one row. Traces to: `T<n>` or `C<n>` (a test-map row), `AC<n>` (the nth acceptance criterion of the work item), or a review finding ID such as `R1-C3` (Fix route); several, comma-separated. The hunks are the changes since the build's snapshot; files `dev-test` wrote before the build are traced in the test map, not here.
+Every hunk `build.py hunks` lists has exactly one row. Traces to: `T<n>` or `C<n>` (a test-map row), `V<n>` (the nth row of `plan.md`'s Verification table, when there is no test map), `AC<n>` (the nth acceptance criterion of the work item), or a review finding ID such as `R1-C3` (Fix route); several, comma-separated. The hunks are the changes since the build's snapshot; files `dev-test` wrote before the build are traced in the test map, not here.
 
 | Hunk | Traces to | Ladder | Why this line |
 | --- | --- | --- | --- |
@@ -37,7 +37,7 @@ Every hunk `build.py hunks` lists has exactly one row. Traces to: `T<n>` or `C<n
 | Step | Source | Baseline | After | Result |
 | --- | --- | --- | --- | --- |
 | {gate name}: `{command}` | {CI file and step / workbook statement ID} | {passed / failed} | {passed / failed} | {pass / pre-existing failure, continued with approval / fail} |
-| WI tests | `test-run-{test run number}.md` (dev-test Run route: the work item run inside this build; the later suite run is not cited here) | {red check: red} | {green / red} | {pass / fail} |
+| WI tests | `test-run-{test run number}.md` (dev-test Run route: the work item run inside this build; the later suite run is not cited here) | {red check: red / not run: no tests first} | {green / red / not run: the user is asked after the build} | {pass / fail / not run} |
 
 Fix rounds used: {n} of {max_fix_rounds}.
 

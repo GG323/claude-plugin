@@ -1,21 +1,38 @@
-"""Write and check the generated part of TESTING.md files. Standard library only.
+"""Find, write, and check the TESTING.md notes of test folders. Standard library only.
 
 Usage:
-  py -3 -I testing_md.py update <test dir> --data <json file> [--create]
+  py -3 -I testing_md.py path <test dir> --workspace <ws> [--user-file <path>]
+  py -3 -I testing_md.py index --workspace <ws> [--user-file <path>]
+  py -3 -I testing_md.py update <test dir> --workspace <ws> --data <json file> [--create] [--user-file <path>]
   py -3 -I testing_md.py check --workspace <ws> [--user-file <path>] [--dirs <dir> ...]
 
-update  Rewrites everything between <!-- generated:start --> and <!-- generated:end --> in
-        <test dir>/TESTING.md from the data file. The base part (everything else) is never
-        touched. When TESTING.md is missing it stops, unless --create is given (only after the
+The notes never sit in a product repository. They live in the workspace's shared folder
+AGENTS/test/, one folder per repository and test entry point (testing.entry_points):
+  AGENTS/test/<repository>/<entry point name>/TESTING.md
+next to the helper files its base part links. The repository is the test folder's main
+checkout (a git worktree maps to the repository it belongs to), or the workspace itself
+without git; when the repository is the workspace itself and an entry point holds the tests,
+the repository folder level is left out. The entry point is the one whose cwd holds the test
+folder (the deepest wins); with none, the notes are AGENTS/test/<repository>/TESTING.md.
+
+The top-level AGENTS/test/TESTING.md is the index: its part between <!-- notes:start --> and
+<!-- notes:end --> links every notes file below it and is rebuilt by update and index.
+
+path    Prints the notes file of a test folder: "file", "exists", "repository", "entry_point".
+index   Rebuilds the index's link list (made from dev-core's TESTING-index.md template when the
+        index is missing); everything outside the markers is kept.
+update  Rewrites everything between <!-- generated:start --> and <!-- generated:end --> in the
+        test folder's notes file from the data file. The base part (everything else) is never
+        touched. When the file is missing it stops, unless --create is given (only after the
         user approved the new file): then the file is made from dev-core's TESTING.md template
-        with {directory} filled, and the base placeholders are left for the agent to fill.
+        with {name} filled, and the base placeholders are left for the agent to fill.
         Data keys (strings, or lists of strings): run (ISO date and time; refused otherwise), commit, environment,
         data, results, coverage, flaky, gaps, untested. A missing key prints "none". Text that
         looks like a secret is replaced with [redacted].
-check   Lists test folders (folders matching testing.test_globs that hold files) without a
-        TESTING.md, and TESTING.md files whose generated part is stale: its Run time is older
-        than the folder's last commit, or the folder has uncommitted changes. Without git, file
-        times are compared.
+check   For each test folder (--dirs, else every folder matching testing.test_globs that holds
+        files), finds its notes file; lists folders whose notes are missing, and folders whose
+        notes are stale: the generated Run time is older than the folder's last commit, or the
+        folder has uncommitted changes. Without git, file times are compared.
 
 Prints one JSON object with "ok".
 """
@@ -33,6 +50,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORE = os.path.join(HERE, "..", "..", "dev-core")
 TEMPLATE = os.path.join(CORE, "assets", "templates", "TESTING.md")
+INDEX_TEMPLATE = os.path.join(CORE, "assets", "templates", "TESTING-index.md")
+NOTES_START, NOTES_END = "<!-- notes:start -->", "<!-- notes:end -->"
+DOCS = ("AGENTS", "test")
 START, END = "<!-- generated:start -->", "<!-- generated:end -->"
 SECRET = re.compile(r"((password|pwd|secret|token|apikey|api_key|accountkey|sharedaccesskey)\s*[=:]\s*)[^;\s\"']+"
                     r"|://[^/\s:@]+:[^@\s/]+@|\b(sk|ghp|xox[abprs])[-_][A-Za-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY", re.I)
@@ -40,6 +60,7 @@ FIELDS = [("run", "Run"), ("environment", "Environment detected"), ("data", "Tes
           ("results", "Results"), ("coverage", "Coverage"), ("flaky", "Flaky tests"),
           ("gaps", "Known implementation gaps"), ("untested", "Untested neighbours")]
 SKIP_DIRS = {".git", "bin", "obj", "node_modules", ".venv", "venv", "__pycache__", "dev-plans"}
+UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 class Fail(Exception):
@@ -47,6 +68,7 @@ class Fail(Exception):
 
 
 def out(obj, code=0):
+    sys.stdout.reconfigure(encoding="utf-8")
     print(json.dumps(obj, ensure_ascii=False, indent=1))
     sys.exit(code)
 
@@ -82,8 +104,72 @@ def render_block(data):
     return redact("\n".join(lines))
 
 
-def update(test_dir, data_file, create):
-    path = os.path.join(test_dir, "TESTING.md")
+def load_settings(ws, user_file):
+    sys.dont_write_bytecode = True  # no __pycache__ in the plugin's dev-core folder, even without -B
+    spec = importlib.util.spec_from_file_location("devcore", os.path.abspath(os.path.join(CORE, "scripts", "devcore.py")))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    try:
+        settings, _ = mod.load_settings(ws, user_file)
+    except mod.Fail as e:
+        raise Fail(str(e))
+    return settings
+
+
+def git(where, *args):
+    try:
+        p = subprocess.run(["git", "-C", where, *args], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+def same_or_inside(path, folder):
+    path, folder = os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.abspath(folder))
+    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
+
+
+def locate(ws, settings, test_dir):
+    """The notes file of a test folder, with the repository and entry point it was mapped by."""
+    full = os.path.abspath(test_dir if os.path.isabs(test_dir) else os.path.join(ws, test_dir))
+    if not os.path.isdir(full):
+        raise Fail(f"not a folder: {test_dir}")
+    top = git(full, "rev-parse", "--show-toplevel")
+    if top:
+        common = git(full, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        main = os.path.dirname(os.path.abspath(common)) if common and os.path.basename(common.rstrip("/\\")) == ".git" else top
+        rel = os.path.relpath(full, os.path.abspath(top))
+    else:
+        if not same_or_inside(full, ws):
+            raise Fail(f"{test_dir} is outside the workspace and not in a git repository")
+        main, rel = ws, os.path.relpath(full, ws)
+    main = os.path.abspath(main)
+    in_main = os.path.normpath(os.path.join(main, rel))
+    best, depth = None, -1
+    for ep in settings.get("testing", {}).get("entry_points", []):
+        root = os.path.abspath(os.path.join(ws, ep.get("cwd") or ""))
+        if same_or_inside(in_main, root) and same_or_inside(root, main) and len(root) > depth:
+            best, depth = ep.get("name") or "", len(root)
+    own = os.path.normcase(main) == os.path.normcase(os.path.abspath(ws))
+    repo = UNSAFE.sub("-", os.path.basename(main)) or "workspace"
+    # the top-level TESTING.md is the index, so notes always sit at least one folder below it
+    parts = [ws, *DOCS] + ([] if own and best else [repo]) + ([UNSAFE.sub("-", best)] if best else [])
+    return {"file": os.path.join(*parts, "TESTING.md"), "repository": repo, "entry_point": best}
+
+
+def rel_ws(ws, path):
+    return os.path.relpath(path, ws).replace("\\", "/")
+
+
+def where(ws, settings, test_dir):
+    found = locate(ws, settings, test_dir)
+    return {"ok": True, "file": rel_ws(ws, found["file"]), "exists": os.path.isfile(found["file"]),
+            "repository": found["repository"], "entry_point": found["entry_point"] or None}
+
+
+def update(ws, settings, test_dir, data_file, create):
+    found = locate(ws, settings, test_dir)
+    path = found["file"]
     with open(data_file, encoding="utf-8") as f:
         data = json.load(f)
     if not isinstance(data, dict):
@@ -96,32 +182,50 @@ def update(test_dir, data_file, create):
     created = False
     if not os.path.isfile(path):
         if not create:
-            raise Fail(f"{path} is missing; ask the user, then rerun with --create")
+            raise Fail(f"{rel_ws(ws, path)} is missing; ask the user, then rerun with --create")
+        name = found["repository"] + (f" {found['entry_point']}" if found["entry_point"] else "")
         with open(TEMPLATE, encoding="utf-8") as f:
-            text = f.read().replace("{directory}", os.path.basename(os.path.abspath(test_dir)) or test_dir)
+            text = f.read().replace("{name}", name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         created = True
     else:
         with open(path, encoding="utf-8") as f:
             text = f.read()
     if text.count(START) != 1 or text.count(END) != 1 or text.index(START) > text.index(END):
-        raise Fail(f"{path} needs exactly one {START} ... {END} block")
+        raise Fail(f"{rel_ws(ws, path)} needs exactly one {START} ... {END} block")
     new = text[:text.index(START)] + render_block(data) + text[text.index(END) + len(END):]
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(new)
     placeholders = sorted(set(re.findall(r"\{[^{}\n]{3,}\}", new[:new.index(START)])))
-    return {"ok": True, "file": path.replace("\\", "/"), "created": created, "base_placeholders": placeholders}
+    return {"ok": True, "file": rel_ws(ws, path), "created": created, "base_placeholders": placeholders,
+            "index": index(ws)["file"]}
 
 
-def load_globs(ws, user_file):
-    sys.dont_write_bytecode = True  # no __pycache__ in the plugin's dev-core folder, even without -B
-    spec = importlib.util.spec_from_file_location("devcore", os.path.abspath(os.path.join(CORE, "scripts", "devcore.py")))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    try:
-        settings, _ = mod.load_settings(ws, user_file)
-    except mod.Fail as e:
-        raise Fail(str(e))
-    return [g for g in settings.get("testing", {}).get("test_globs", []) if not g.endswith("TESTING.md")]
+def index(ws):
+    """Rebuild the link list of AGENTS/test/TESTING.md from the notes files below it."""
+    root = os.path.join(ws, *DOCS)
+    path = os.path.join(root, "TESTING.md")
+    links = []
+    for folder, dirs, files in os.walk(root):
+        dirs.sort()
+        if folder != root and "TESTING.md" in files:
+            notes = os.path.join(folder, "TESTING.md")
+            with open(notes, encoding="utf-8") as f:
+                first = f.readline().strip()
+            title = re.sub(r"^#\s*(Testing:\s*)?", "", first) or os.path.relpath(folder, root).replace("\\", "/")
+            rel = os.path.relpath(notes, root).replace("\\", "/")
+            links.append(f"- [{title}]({rel})")
+    block = "\n".join([NOTES_START, *(sorted(links, key=str.lower) or ["none"]), NOTES_END])
+    created = not os.path.isfile(path)
+    with open(INDEX_TEMPLATE if created else path, encoding="utf-8") as f:
+        text = f.read()
+    if text.count(NOTES_START) != 1 or text.count(NOTES_END) != 1 or text.index(NOTES_START) > text.index(NOTES_END):
+        raise Fail(f"{rel_ws(ws, path)} needs exactly one {NOTES_START} ... {NOTES_END} block")
+    new = text[:text.index(NOTES_START)] + block + text[text.index(NOTES_END) + len(NOTES_END):]
+    os.makedirs(root, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(new)
+    return {"ok": True, "file": rel_ws(ws, path), "created": created, "links": len(links)}
 
 
 def test_dirs(ws, globs):
@@ -130,12 +234,9 @@ def test_dirs(ws, globs):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not (root == ws and d.lower() == "agents")]
         rel = os.path.relpath(root, ws).replace("\\", "/")
         for f in files:
-            if f == "TESTING.md":
-                continue
             frel = f if rel == "." else f"{rel}/{f}"
             if any(fnmatch.fnmatch(frel, g) or fnmatch.fnmatch("/" + frel, g) for g in globs):
-                top = top_test_dir(frel, globs)
-                found.add(top)
+                found.add(top_test_dir(frel))
                 break
     return sorted(found)
 
@@ -143,7 +244,7 @@ def test_dirs(ws, globs):
 TEST_DIR_NAME = re.compile(r"^(?:(?i:tests?|specs?|__tests__)|.+Tests?)$")
 
 
-def top_test_dir(frel, globs):
+def top_test_dir(frel):
     """The deepest folder on the path whose own name marks it as a test folder, else the file's folder."""
     parts = frel.split("/")[:-1]
     best = None
@@ -151,14 +252,6 @@ def top_test_dir(frel, globs):
         if TEST_DIR_NAME.match(name):
             best = "/".join(parts[:i + 1])
     return best or "/".join(parts) or "."
-
-
-def git(ws, *args):
-    try:
-        p = subprocess.run(["git", "-C", ws, *args], capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return p.stdout.strip() if p.returncode == 0 else None
 
 
 def run_time(text):
@@ -172,38 +265,34 @@ def run_time(text):
     return t if t.tzinfo else t.astimezone()
 
 
-def last_change(ws, d):
-    full = os.path.join(ws, d)
-    in_git = git(ws, "rev-parse", "--is-inside-work-tree") == "true"
-    if in_git:
-        dirty = git(ws, "status", "--porcelain", "--", d)
-        dirty = [l for l in (dirty or "").splitlines() if not l.rstrip().endswith("TESTING.md")]
-        if dirty:
+def last_change(full):
+    if git(full, "rev-parse", "--is-inside-work-tree") == "true":
+        if git(full, "status", "--porcelain", "--", "."):
             return "uncommitted changes", None
-        iso = git(ws, "log", "-1", "--format=%cI", "--", d)
+        iso = git(full, "log", "-1", "--format=%cI", "--", ".")
         return "commit", datetime.datetime.fromisoformat(iso) if iso else None
     newest = 0.0
     for root, dirs, files in os.walk(full):
         dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
         for f in files:
-            if f != "TESTING.md":
-                newest = max(newest, os.path.getmtime(os.path.join(root, f)))
+            newest = max(newest, os.path.getmtime(os.path.join(root, f)))
     return "file time", datetime.datetime.fromtimestamp(newest).astimezone() if newest else None
 
 
 def check(ws, user_file, dirs):
-    globs = load_globs(ws, user_file)
-    dirs = [d.replace("\\", "/").strip("/") or "." for d in dirs] if dirs else test_dirs(ws, globs)
-    missing, stale, fresh = [], [], []
+    settings = load_settings(ws, user_file)
+    globs = settings.get("testing", {}).get("test_globs", [])
+    dirs = [d.replace("\\", "/").rstrip("/") or "." for d in dirs] if dirs else test_dirs(ws, globs)
+    missing, stale, fresh, files = [], [], [], {}
     for d in dirs:
-        path = os.path.join(ws, d, "TESTING.md")
+        path = locate(ws, settings, d)["file"]
+        files[d] = rel_ws(ws, path)
         if not os.path.isfile(path):
             missing.append(d)
             continue
         with open(path, encoding="utf-8") as f:
-            text = f.read()
-        ran = run_time(text)
-        how, changed = last_change(ws, d)
+            ran = run_time(f.read())
+        how, changed = last_change(d if os.path.isabs(d) else os.path.join(ws, d))
         if how == "uncommitted changes":
             stale.append({"dir": d, "reason": "uncommitted changes after the last run"})
         elif ran is None:
@@ -212,27 +301,35 @@ def check(ws, user_file, dirs):
             stale.append({"dir": d, "reason": f"last {how} {changed.isoformat()} is after the run {ran.isoformat()}"})
         else:
             fresh.append(d)
-    return {"ok": True, "missing": missing, "stale": stale, "fresh": fresh, "passed": not missing and not stale}
+    return {"ok": True, "files": files, "missing": missing, "stale": stale, "fresh": fresh,
+            "passed": not missing and not stale}
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Write and check TESTING.md generated parts.")
+    ap = argparse.ArgumentParser(description="Find, write, and check TESTING.md notes in AGENTS/test.")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    i = sub.add_parser("index")
+    p = sub.add_parser("path")
+    p.add_argument("dir")
     u = sub.add_parser("update")
     u.add_argument("dir")
     u.add_argument("--data", required=True)
     u.add_argument("--create", action="store_true")
     c = sub.add_parser("check")
-    c.add_argument("--workspace", required=True)
-    c.add_argument("--user-file")
     c.add_argument("--dirs", nargs="*")
+    for s in (i, p, u, c):
+        s.add_argument("--workspace", required=True)
+        s.add_argument("--user-file")
     a = ap.parse_args(argv)
+    ws = os.path.abspath(a.workspace)
     try:
+        if a.cmd == "index":
+            out(index(ws))
+        if a.cmd == "path":
+            out(where(ws, load_settings(ws, a.user_file), a.dir))
         if a.cmd == "update":
-            if not os.path.isdir(a.dir):
-                raise Fail(f"not a folder: {a.dir}")
-            out(update(a.dir, a.data, a.create))
-        out(check(os.path.abspath(a.workspace), a.user_file, a.dirs))
+            out(update(ws, load_settings(ws, a.user_file), a.dir, a.data, a.create))
+        out(check(ws, a.user_file, a.dirs))
     except (Fail, ValueError, OSError) as e:
         out({"ok": False, "error": str(e)}, 1)
 

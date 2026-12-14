@@ -13,6 +13,7 @@ HOWTOAI = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACK = os.path.dirname(HOWTOAI)
 SCRIPT = glob.glob(os.path.join(HOWTOAI, "skills", "*", "scripts", "check_plugins.py"))[0]
 DEV_AUDIT = os.path.join(PACK, "howtoai-dev", "AUDIT.md")
+HOWTOAI_AUDIT = os.path.join(HOWTOAI, "AUDIT.md")
 HEAD = "# x audit\n\n## Checks\n\n| ID | Scope | Applies | Kind | Target | Expect | Fix |\n| --- | --- | --- | --- | --- | --- | --- |\n"
 
 
@@ -142,10 +143,12 @@ class DevPlugin(Fake):
         put(os.path.join(self.home, "plugins", "installed_plugins.json"), '{"plugins": {"howtoai-dev@howtoai-mods": []}}')
         put(os.path.join(self.ws, "AGENTS.md"), "# W\n\n## Installed skills\n\n- none\n")
         got = self.statuses()
-        self.assertEqual((got["D1"]["status"], got["D3"]["status"]), ("fail", "fail"))
+        self.assertEqual([got[i]["status"] for i in ("D1", "D3", "D19", "D21")], ["fail"] * 4)
+        self.assertEqual(got["D20"]["status"], "not-applicable", "the library line waits for the library settings")
         self.assertIn("csharp, dotnet, docker, and terraform", got["D1"]["text"])
         put(os.path.join(self.ws, "AGENTS.md"),
-            f"# W\n\n{got['D1']['text']}\n\n## Installed skills\n\n{got['D3']['text']}\n")
+            f"# W\n\n## Rules for agents\n\n{got['D19']['text']}\n{got['D21']['text']}\n\n{got['D1']['text']}\n\n"
+            f"## Installed skills\n\n{got['D3']['text']}\n")
 
     def test_applying_the_text_it_gives_makes_a_fresh_install_pass(self):
         self.install()
@@ -158,6 +161,22 @@ class DevPlugin(Fake):
             text = f.read()
         put(path, text.replace("never by opening its files", "or open its files"))
         self.assertEqual(self.statuses()["D1"]["status"], "fail")
+
+    def test_the_library_line_is_asked_for_once_the_library_is_set_up(self):
+        self.install()
+        put(os.path.join(self.ws, "AGENTS", "settings.json"),
+            '{"howtoai-dev": {"workbooks": {"technologies": ["csharp"]}, "library": {"repositories": ["x"]}}}')
+        got = self.statuses()
+        self.assertEqual(got["D20"]["status"], "fail")
+        self.assertIn("starts with `dev-library`", got["D20"]["text"])
+
+    def test_an_older_dev_plan_rule_is_reported_missing(self):
+        self.install()
+        path = os.path.join(self.ws, "AGENTS.md")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        put(path, text.replace("however small,", "however small and at any effort level,"))
+        self.assertEqual(self.statuses()["D19"]["status"], "fail")
 
     def test_claude_md_beside_needs_the_import(self):
         self.install()
@@ -222,6 +241,25 @@ class WeeklyAuditAllowRule(Fake):
         audit = os.path.join(self.tmp, "tool", "AUDIT.md")
         put(audit, HEAD + "| A | global | always | allow | `{global}/settings.json` | `Bash(curl *)` | none |\n")
         self.assertEqual(self.check("--audit", audit)["results"][0]["status"], "invalid")
+
+
+
+class HowtoaiPlugin(Fake):
+    def statuses(self):
+        out = self.check("--audit", HOWTOAI_AUDIT, "--workspace", self.ws)
+        self.assertNotIn("invalid", out["counts"], out)
+        return {r["id"]: r for r in out["results"]}
+
+    def test_the_skills_line_and_the_builder_rule_are_installed(self):
+        put(os.path.join(self.ws, "AGENTS", "settings.json"), '{"howtoai": {"dev_mode": false}}')
+        put(os.path.join(self.ws, "AGENTS.md"), "# W\n\n## Installed skills\n\n- none\n")
+        got = self.statuses()
+        self.assertEqual((got["H9"]["status"], got["H11"]["status"]), ("fail", "fail"))
+        self.assertIn("starts with `skill-builder`", got["H11"]["text"])
+        put(os.path.join(self.ws, "AGENTS.md"),
+            f"# W\n\n## Rules for agents\n\n{got['H11']['text']}\n\n## Installed skills\n\n{got['H9']['text']}\n")
+        got = self.statuses()
+        self.assertEqual((got["H9"]["status"], got["H11"]["status"]), ("pass", "pass"))
 
 
 if __name__ == "__main__":

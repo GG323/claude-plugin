@@ -4,7 +4,7 @@
 
 Learn is the last stage of every run. It is entered from [Test](test.md#run-and-deliver) after delivery, and from [Plan](plan.md) when the user drops a request or retires a target skill. It records what this run showed in the knowledge store that [Recall](recall.md) searches, and keeps that store free of repeats and failed attempts.
 
-Learn writes only to [state/registry.md](../state/registry.md) and [state/lessons.md](../state/lessons.md), plus [references/skill-types.md](../references/skill-types.md) or [references/test-cases.md](../references/test-cases.md) when the user approves a promotion, and it deletes the test outputs. Every date it records comes from the system clock. Never record credentials, tokens, or personal data; record skill names, paths, and general lessons only.
+Learn writes only to `<records>/registry.md` and `<records>/lessons.md` ([This skill's records](../SKILL.md#working-memory-and-sources)), plus [references/skill-types.md](../references/skill-types.md) or [references/test-cases.md](../references/test-cases.md) when the user approves a promotion, and it deletes the test outputs. Every date it records comes from the system clock. Never record credentials, tokens, or personal data; record skill names, paths, and general lessons only.
 
 ## Gather what happened
 
@@ -19,7 +19,7 @@ From this run, collect:
 
 ## Update the registry
 
-Keep one row per target skill path, whether the target skill is a skill, a tool, or a procedure. Reread [state/registry.md](../state/registry.md) right before writing, not from Recall's snapshot, because a parallel run may have changed it since (L-026).
+Keep one row per target skill path, whether the target skill is a skill, a tool, or a procedure. Reread `<records>/registry.md` right before writing, not from Recall's snapshot, because a parallel run may have changed it since (L-026).
 
 - If the target skill already has a row, update it; otherwise add one.
 - Write each path in the base the registry's Format section states: relative to the HowToAI workspace root, starting with `~`, or absolute.
@@ -32,9 +32,9 @@ Keep one row per target skill path, whether the target skill is a skill, a tool,
 
 A lesson is worth recording only if it would change how a future target skill is planned, built, or tested. Skip one-off details and anything [references/skill-types.md](../references/skill-types.md) already says.
 
-Reread [state/lessons.md](../state/lessons.md) right before writing, for the same reason as the registry (L-026). For each candidate lesson:
+Reread `<records>/lessons.md` right before writing, for the same reason as the registry (L-026). For each candidate lesson:
 
-1. Search [state/lessons.md](../state/lessons.md) for the same point by keywords, area, and skill type.
+1. Search `<records>/lessons.md` for the same point by keywords, area, and skill type.
 2. If the point is already there, add this target skill to its evidence. If this run contradicts it, rewrite the entry to the better-supported version, or set it to `disputed` with both sides in one line; never keep two conflicting entries.
 3. If the point is new, add it as a `candidate` with the ID after the file's **Highest ID** line, under the matching area, and raise that line.
 4. Record a failed approach with the status `avoid` and its reason, so later runs do not repeat it. Never record it as a recommendation.

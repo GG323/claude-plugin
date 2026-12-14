@@ -120,10 +120,7 @@ Sources:
 
 ## Performance
 
-- **docker.performance.001** · SHOULD · Order instructions from least to most frequently changing so the cache is reused for as long as possible. · tags: caching, build · source: [Building best practices](https://docs.docker.com/build/building/best-practices/) · confirmed: base, 2026-11-18
-- **docker.performance.002** · SHOULD · Exclude irrelevant files from the build context with `.dockerignore`. · tags: caching, build, image · source: [Building best practices](https://docs.docker.com/build/building/best-practices/) · confirmed: base, 2026-11-18
 - **docker.performance.003** · With BuildKit, only the stages the target depends on are built; the legacy builder runs every stage up to the target. · tags: build · source: [Multi-stage builds](https://docs.docker.com/build/building/multi-stage/) · confirmed: base, 2026-11-18
-- **docker.performance.004** · Clear the apt lists in the same `RUN` that installs packages to keep the image small. · tags: image, caching · source: [Building best practices](https://docs.docker.com/build/building/best-practices/) · confirmed: base, 2026-11-18
 
 ## Deployment and operations
 

@@ -1,54 +1,150 @@
-# claude-plugin
+# HowToAI plugins for Claude Code
+
+Build, check, and keep your own AI tools, and give your coding agent a development process with reviews and safety rails.
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![howtoai 1.0.0](https://img.shields.io/badge/howtoai-1.0.0-informational) ![howtoai--dev 1.0.0](https://img.shields.io/badge/howtoai--dev-1.0.0-informational) ![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-orange)
+
+> [!IMPORTANT]
+> Plugins run with your permissions. Read what you install. These plugins send nothing anywhere on their own: they work in your files, preview each change to your settings and folders before writing it, and the `howtoai-dev` hooks block commands aimed at production. See [Safety](#safety).
 
 ## Contents
 
-- [Plugins](#plugins)
-- [Install](#install)
-- [Update](#update)
-- [Skills and agents](#skills-and-agents)
+- [Quick start](#quick-start)
+- [Choose your setup](#choose-your-setup)
+- [What is in howtoai](#what-is-in-howtoai)
+- [What is in howtoai-dev](#what-is-in-howtoai-dev)
+- [Also in this repository](#also-in-this-repository)
+- [Requirements](#requirements)
+- [Safety](#safety)
+- [Update and uninstall](#update-and-uninstall)
+- [Repository layout](#repository-layout)
+- [Versions](#versions)
+- [Contributing](#contributing)
+- [License](#license)
 
-## Plugins
+## Quick start
 
-This repository is the `howtoai-mods` plugin marketplace for Claude Code. It holds these plugins:
-
-- [command-pane](command-pane/) - a mod: one-click buttons above the prompt box, in folders each user customizes, with their own prompt buttons; a Settings pane (technical level, approval detail, output style, archiving, recommended setup); a Today pane of editable Markdown tasks, email, and calendar per workspace; a Handover button, which runs the `howtoai` plugin's `handover` skill; and a Design studio button that opens the `skill-design` design studio. Its [README](command-pane/README.md) is the developer guide: files, where data lives, debugging, and how to add settings, buttons, prompts, and Today sources.
-- [howtoai](howtoai/) - seven skills:
-  - `howtoai:skill-builder` - creates, changes, or repairs a skill, a tool (subagent, hook, mod, plugin, slash command), or an automated or scheduled procedure, after asking about the crucial details and showing the plan as a page.
-  - `howtoai:skill-finder` - finds existing skills, plugins, and tools across the approved marketplaces, and vets a candidate before install.
-  - `howtoai:skill-audit` - audits the Claude environment and its workspaces and publishes one HTML report.
-  - `howtoai:skill-design` - builds and reviews HTML pages in the HowToAI house design or a client's, with the design studio, a local web app that keeps the house and client designs and the default design in `~/.claude/howtoai/designs.db`.
-  - `howtoai:brain-dump` - sorts a brain dump into the right project and section of the workspace's plan doc (usually `TODO.md`), after a placement preview.
-  - `howtoai:grilling` - the shared method for asking the user the decisions a task needs, in short rounds of numbered questions with recommended answers; used by `skill-builder` and the `howtoai-dev` skills.
-  - `howtoai:handover` - hands the work over to a new session; text after the command says what context to send and what to leave out (`/howtoai:handover only the API work, leave out client names`).
-- [howtoai-dev](howtoai-dev/) - the HowToAI software-development process (plan, tests first, build, test, review, human review, deploy, learn), built phase by phase. Version 0.11.0 holds `dev-plan`, the entry point that sizes, questions, drafts, reviews, splits, and gets approval for a change; `dev-test`, which writes tests first and runs them only against classified, non-production targets, with the `dev-test-first` and `dev-safe-target` hooks; `dev-build`, which builds each work item as the smallest change that passes, with every changed line traced to it and a lint, format, type-check, and test gate; `dev-review`, a goldfish code review with scored and verified findings and a human review; `dev-learn`, which finds why serious and repeated findings got through and routes the approved fixes, lowest level first; `dev-deploy`, which deploys to any target you name with its own tools, set up on first use, one approval per production step; the foundations (the internal `dev-core` skill with settings, setup, plan folder state, templates, and the findings tally; the plan-review goldfish, scorer, and verifier agents); and `dev-workbook`, the keeper of technology workbooks, with base workbooks for C#, .NET, Docker, and Terraform. It needs the `howtoai` plugin. Its [README](howtoai-dev/README.md) lists what exists now.
-
-- [token-saving-mods](token-saving-mods/) - Ben AI's Token Saving Mods Pack (Windows build, [description](https://benai.notion.site/Token-Saving-Mods-Pack-4111124570fe81728d6cc04294a399aa)): `input-router`, `effort-optimizer`, `model-router`, `research-router`, `efficient-browser-use`, `mods` (the `/mods` switchboard, which command-pane's Mods button opens), and `savings-proof` (`/savings`). `cache-clock` and `handoff` are kept here for reference only; they are not installed and are to be merged into command-pane's Handover. Changed here: `mods` also finds mods installed with `/plugin install`, and every mod resolves its home folder through `hooks/paths.ts` (environment, then its saved paths, then its own path), so it works wherever it is installed. The folder is also its own local marketplace, `token-saving-mods`, for installing without a push. A directory marketplace runs its plugins in place, outside `~/.claude/`, so for now add it through a junction under `~/.claude/`: `mklink /J %USERPROFILE%\.claude\token-saving-mods <this repo>\token-saving-mods`, then `claude plugin marketplace add %USERPROFILE%\.claude\token-saving-mods` and `claude plugin install <mod>@token-saving-mods`. The junction is a temporary workaround: it keeps the last fallback in `paths.ts` (cutting the mod's own path at `/.claude/`) working until Init works out each machine's real paths and writes them into each mod's saved config.
-
-Each skill keeps its run state in its own `state/` folder. The folders are ignored by git, so the state stays on the machine that made it and never reaches this repository.
-
-[Claude Code mod programming](docs/mod-programming.md) is the developer reference for the mods: workflow, the API used so far, and what has been tested.
-
-## Install
-
-At the prompt of a Claude Code terminal session (repeat with `howtoai`):
+In a Claude Code session:
 
 ```text
-/plugin install command-pane --marketplace GG323/claude-plugin
+/plugin marketplace add GG323/claude-plugin
+/plugin install howtoai@howtoai-mods
+/reload-plugins
 ```
 
-From a shell:
+Then try your first prompt:
 
-```bash
-claude plugin install command-pane --marketplace GG323/claude-plugin
-claude plugin install howtoai@howtoai-mods
+```text
+Build me a skill that turns my meeting notes into a follow-up email.
 ```
 
-In the desktop app's Code tab: click **+** next to the prompt box, then **Plugins**, add the marketplace `GG323/claude-plugin`, then add `command-pane` and `howtoai` at user scope.
+`skill-builder` asks a few questions, shows you the plan as a page, and builds the skill after your yes.
 
-## Update
+For the guided setup (workspace, dev mode, records, weekly audit), ask your agent instead:
 
-Installed plugins run the copy made at install time. After pushing a change, raise `version` in that plugin's `plugin.json`, then run `claude plugin update <plugin>@howtoai-mods` and `/reload-plugins`.
+```text
+Install the howtoai plugin by following howtoai/INSTALL.md from https://github.com/GG323/claude-plugin
+```
 
-## Skills and agents
+## Choose your setup
 
-None apply.
+| Setup | Install | For |
+| --- | --- | --- |
+| **HowToAI** | `/plugin install howtoai@howtoai-mods` | Anyone who wants to build, find, audit, and design their own skills and tools, technical or not. |
+| **HowToAI + Dev** | `/plugin install howtoai-dev@howtoai-mods` | Development teams. Installs `howtoai` too, as a dependency, and adds the plan, build, test, review, learn, and deploy process. |
+
+`howtoai-dev` declares `howtoai` as a dependency, so installing it pulls in a matching `howtoai`; you never manage two copies. For the full setup of the dev process (tracker, plan format, test targets, workbooks, deploy targets), ask your agent to follow [howtoai-dev/INSTALL.md](howtoai-dev/INSTALL.md); it runs the `howtoai` install first when needed.
+
+From a shell, the same installs are `claude plugin marketplace add GG323/claude-plugin` and `claude plugin install <plugin>@howtoai-mods`. In the desktop app: **+** next to the prompt box, **Plugins**.
+
+## What is in howtoai
+
+| Skill | What it does | Try |
+| --- | --- | --- |
+| `skill-builder` | The core: creates, changes, or repairs a skill, subagent, hook, mod, plugin, or scheduled procedure. Asks the crucial questions first, shows the plan as a page, builds after approval, then tests. | "Automate my weekly report." |
+| `skill-finder` | Finds existing skills, plugins, and tools across approved marketplaces from a shipped index, and vets any candidate before install. | "Is there a skill for invoice PDFs?" |
+| `skill-audit` | Audits your Claude setup and workspaces in one run (skills, agents, settings, hooks, `AGENTS.md`), publishes one HTML report, and fixes only what you approve. | "Audit my Claude setup." |
+| `skill-design` | Builds and reviews pages, reports, decks, and mods in a house design or your own, with accessibility and layout checks. | "Make this report a page." |
+| `grilling` | The shared way of asking you the decisions a task needs: short rounds, each question with a recommended answer. | "Grill me on this plan." |
+| `handover` | Moves the work to a fresh session, with only the context you choose. | `/howtoai:handover only the API work` |
+| `brain-dump` | Sorts loose thoughts into clean items in the right project's plan doc, after a preview. | "Brain dump: …" |
+
+Details: [howtoai/README.md](howtoai/README.md).
+
+## What is in howtoai-dev
+
+Every code change starts with a plan, and the later steps run only when you pick them:
+
+```text
+dev-plan ──► approve ──► dev-build ──► (dev-test) ──► (dev-review ──► human review ──► dev-learn) ──► (dev-deploy)
+             tests first is a choice at approval: dev-test then runs before dev-build
+```
+
+| Part | What it does |
+| --- | --- |
+| `dev-plan` | The entry point. A light plan for a simple change, or a full one: sized from the code, open decisions asked top-down, a Verification section, a scored review loop by context-free reviewers, and work items for Markdown, Jira, GitHub Issues, or Azure DevOps. |
+| `dev-test` | Writes the tests (first, or after the build) and runs them only against classified, non-production targets; refreshes `TESTING.md`. |
+| `dev-build` | The smallest change that meets the plan, every changed line traced to it, behind your lint, format, type-check, and test gate. Commits nothing. |
+| `dev-review` | A code review by fresh reviewer agents (spec, correctness, tests, security, performance, compliance), scored and verified; you mark each finding fix now, later, or decline. |
+| `dev-learn` | Finds why serious findings got through and proposes the smallest fix at the lowest level; keeps the project's lessons log. |
+| `dev-deploy` | Deploys, releases, or rolls back to a target you name with its own tools; one approval per production step. Also drafts pull requests. |
+| `dev-workbook` | Technology rule workbooks (C#, .NET, Docker, Terraform, Python), read as tailored subsets. |
+| `dev-library` | A local index of your docs and code; answers with file:line and doc citations. No AI tokens to build. |
+| Goldfish agents | Twelve reviewer agents that read a plan or diff with no conversation context, plus a scorer and a verifier. |
+| Hooks | `dev-safe-target` blocks commands that name a production target; `dev-test-first` keeps a tests-first change to test files. |
+
+Details: [howtoai-dev/README.md](howtoai-dev/README.md).
+
+## Also in this repository
+
+- [command-pane](command-pane/) - a mod: one-click buttons above the prompt box in folders you customize, a Settings pane (technical level, approval detail), a Today pane of tasks and email per workspace, and a Handover button. Install: `/plugin install command-pane@howtoai-mods`. Developer guide: [command-pane/README.md](command-pane/README.md).
+- [token-saving-mods](token-saving-mods/) - a copy of Ben AI's Token Saving Mods Pack (Windows build) with HowToAI changes: `input-router`, `effort-optimizer`, `model-router`, `research-router`, `efficient-browser-use`, `mods`, and `savings-proof`. See [token-saving-mods/INSTALL.md](token-saving-mods/INSTALL.md).
+- [docs/mod-programming.md](docs/mod-programming.md) - the developer reference for writing mods.
+
+## Requirements
+
+- Claude Code with plugin support (tested on 2.1.345), in the terminal, desktop app, or IDE extension.
+- Python 3 (`py -3` on Windows, `python3` elsewhere) for the skills' scripts.
+- Git, for dev mode and for `howtoai-dev`.
+- Optional: `uv` (for `skill-finder`'s search), Docker (throwaway test databases in `dev-test`).
+- Windows: dev mode links agents with symbolic links, which need Windows Developer Mode.
+
+## Safety
+
+- **You approve, the agent proposes.** Installs, settings, links, and file changes are shown as a preview first and run only after your yes.
+- **No production.** `dev-safe-target` denies commands and connector calls that name a production marker you list, and asks before destructive commands and migration edits. `dev-test` refuses to run tests against production.
+- **No commits or pushes.** The skills never commit, push, or create remotes; that stays yours.
+- **Your data stays local.** Run records live in your workspace's `AGENTS/state/`, left out of Git. Nothing is sent to a server by these plugins.
+
+## Update and uninstall
+
+```text
+/plugin marketplace update howtoai-mods
+/plugin update howtoai@howtoai-mods
+/plugin uninstall howtoai-dev@howtoai-mods
+```
+
+Run `/reload-plugins` after an update. A dev-mode install (a clone in your workspace's `AGENTS/plugins/`) updates with `git pull` instead.
+
+## Repository layout
+
+```text
+.claude-plugin/marketplace.json   the howtoai-mods marketplace
+howtoai/                          skills plugin: skills/, INSTALL.md, AUDIT.md, docs/, scripts/, evals/
+howtoai-dev/                      dev process plugin: skills/, agents/, hooks/, INSTALL.md, AUDIT.md, docs/, evals/
+command-pane/                     prompt-box mod
+token-saving-mods/                third-party mods pack, adapted
+docs/                             mod developer reference
+```
+
+## Versions
+
+Each plugin follows semantic versioning in its own `.claude-plugin/plugin.json`, mirrored in the marketplace entry. `howtoai-dev` names the `howtoai` versions it works with in its `dependencies`, so an install never pairs it with an older `howtoai`.
+
+## Contributing
+
+Issues and pull requests are welcome. Change a skill through `skill-builder`, keep each skill's tests passing (`py -3 -m unittest` in its `evals/` folder), and raise the plugin's version when a change should reach users. Never commit client data, secrets, or a skill's `state/` folder.
+
+## License
+
+[MIT](LICENSE). The token-saving mods pack keeps its authors' attribution in its own folder.

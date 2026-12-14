@@ -1,18 +1,18 @@
 {
-  "built": "2026-11-22T20:27:40+00:00",
+  "built": "2026-12-07T12:09:50+00:00",
   "model": "chromadb DefaultEmbeddingFunction (all-MiniLM-L6-v2, ONNX)",
-  "entries": 6727,
-  "rows": 17275,
-  "expanded_entries": 1254,
+  "entries": 6823,
+  "rows": 18071,
+  "expanded_entries": 1342,
   "sources": {
     "agenticskills": {
       "ok": true,
-      "entries": 343,
+      "entries": 379,
       "seconds": 20
     },
     "claude-plugins-official": {
       "ok": true,
-      "entries": 317,
+      "entries": 316,
       "seconds": 0
     },
     "anthropic-agent-skills": {
@@ -22,19 +22,19 @@
     },
     "claude-directory": {
       "ok": true,
-      "entries": 3779,
-      "seconds": 1
+      "entries": 3843,
+      "seconds": 0
     },
     "claude-community": {
       "ok": true,
-      "entries": 2283,
+      "entries": 2280,
       "seconds": 1
     }
   },
   "expansion": {
-    "repos_total": 5430,
-    "repos_done": 285,
-    "repos_failed": 15,
-    "left": 5130
+    "repos_total": 5435,
+    "repos_done": 286,
+    "repos_failed": 14,
+    "left": 5135
   }
 }

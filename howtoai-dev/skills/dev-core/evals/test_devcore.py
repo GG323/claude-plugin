@@ -138,6 +138,22 @@ class DevcoreTests(unittest.TestCase):
         _, st = run("state", out["change_dir"])
         self.assertEqual(st["state"]["stage"], "plan")
 
+    def test_path_and_the_after_build_choice(self):
+        _, out = run("new-change", "--workspace", self.ws, "--user-file", self.user, "--title", "x", "--date", "2026-12-04")
+        cdir = out["change_dir"]
+        _, st = run("state", cdir)
+        self.assertIsNone(st["state"]["path"])
+        code, st = run("state", cdir, "--patch", '{"path": "light"}')
+        self.assertEqual((code, st["state"]["path"]), (0, "light"))
+        self.assertEqual(run("state", cdir, "--patch", '{"path": "quick"}')[0], 1)
+        for what in ("after build: none", "after build: test", "after build: test, review, deploy", "after build: deploy"):
+            patch = {"append": {"approvals": {"what": what, "by": "user", "reply": "ok " + what}}}
+            self.assertEqual(run("state", cdir, "--patch", json.dumps(patch))[0], 0, what)
+        for what, by in (("after build: deploy, test", "user"), ("after build: ship", "user"), ("after build:", "user"),
+                         ("after build: test, test", "user"), ("after build: test", "plan")):
+            patch = {"append": {"approvals": {"what": what, "by": by, "reply": "x"}}}
+            self.assertEqual(run("state", cdir, "--patch", json.dumps(patch))[0], 1, what)
+
     def test_index_rebuild_after_manual_delete(self):
         _, a = run("new-change", "--workspace", self.ws, "--user-file", self.user, "--title", "a", "--date", "2026-11-18")
         run("new-change", "--workspace", self.ws, "--user-file", self.user, "--title", "b", "--date", "2026-11-18")

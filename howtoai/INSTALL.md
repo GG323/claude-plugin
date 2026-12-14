@@ -9,7 +9,11 @@
 - [Install or link](#install-or-link)
   - [Dev mode off](#dev-mode-off)
   - [Dev mode on](#dev-mode-on)
+- [Resolve the workspace settings](#resolve-the-workspace-settings)
+- [Point the repositories to the workspace](#point-the-repositories-to-the-workspace)
+- [Set up the tools' records](#set-up-the-tools-records)
 - [Allow the weekly audit](#allow-the-weekly-audit)
+- [Offer the general rules](#offer-the-general-rules)
 - [Run the audit](#run-the-audit)
 - [Summarize](#summarize)
 
@@ -36,9 +40,9 @@ Run `check-deps` and show the user each item that is `missing`, with its `fix`:
 
 ## Ask the install questions
 
-1. **Dev mode.** Ask: "Do you want to keep the skills, agents, and tools in workspace files, so they are under version control and easier to change?" Explain in one line each: yes keeps the files in the workspace's `AGENTS/` folder (a copy of the plugins, the user's own skills and agents, and the tools' shared `settings.json`, all under Git) and puts only links in Claude's folders; no is a normal plugin install that updates from the marketplace. Recommend no for someone who will not change the tools, yes for someone who builds or edits them. Say that yes needs the files under Git, which the install checks and offers to set up. If `file links` was missing, say that yes needs Windows Developer Mode for agent links.
+1. **Dev mode.** Ask: "Do you want to keep the skills, agents, and tools in workspace files, so they are under version control and easier to change?" Explain in one line each: yes keeps the files in the workspace's `AGENTS/` folder (a copy of the plugins, the user's own skills and agents, and the tools' shared settings, all under Git; a team workspace shares a `settings.template.json` and keeps each computer's `settings.json` out of Git) and puts only links in Claude's folders; no is a normal plugin install that updates from the marketplace. Recommend no for someone who will not change the tools, yes for someone who builds or edits them. Say that yes needs the files under Git, which the install checks and offers to set up. If `file links` was missing, say that yes needs Windows Developer Mode for agent links.
 2. **Workspace.** The setting is kept in a workspace's `AGENTS/settings.json`, under the `howtoai` key. For yes: which workspace holds the files (an absolute folder path; suggest the current one). For no: which workspace records the setting and gets the conventions block in its `AGENTS.md`. A workspace is required either way, because the setting must be recorded.
-   - **Multi-repo workspace:** when the workspace root is not a repository but its direct subfolders are (for example a client folder holding several repositories), the user has set up Git: recommend dev mode on, and say that the files at the root (such as `AGENTS.md`) stay local, outside those repositories. `status` reports this layout as `git.layout` `multi-repo`.
+   - **Multi-repo workspace:** when the workspace root is not a repository but its direct subfolders are (for example a client folder holding several repositories), the user has set up Git: recommend dev mode on, and say that `AGENTS/` needs a repository of its own and that the other files at the root (such as `AGENTS.md`) stay local. `status` reports this layout as `git.layout` `multi-repo`.
 3. **Folders**, for dev mode on only. Recommend the defaults: the source folder `AGENTS` (the user's own skills in `AGENTS/skills/`, agents in `AGENTS/agents/`, docs in `AGENTS/docs/`) and the plugins folder `AGENTS/plugins` (a clone of the plugins). A harness folder (`.claude`, `.agents`, `.copilot`) is never the source folder: those folders, global and in the workspace, hold only links.
    - **Main development workspace:** the workspace whose `AGENTS/plugins` holds the clone is the main one, and the global links point to it. Recommend making the workspace being installed the main one with its own clone. When the user wants to keep another workspace as the main one, pass that workspace's clone (the folder above the pointer's `howtoai_root`) as an absolute `--plugins-folder`: nothing is cloned or linked again, and the pointer stays there.
    - **Clone source:** the public repository `https://github.com/GG323/claude-plugin`, or a local development clone the user names (for example, the folder where they build the plugins), cloned with `git clone "<local path>"` so its committed history comes along. Only committed changes are cloned: when that folder has uncommitted changes, say so and ask whether the user commits them first.
@@ -46,21 +50,21 @@ Run `check-deps` and show the user each item that is `missing`, with its `fix`:
 
 ## Record the choice
 
-If the workspace has no `AGENTS.md`, say so and offer `skill-audit`'s workspace audit to draft one; the plugin audit ([Run the audit](#run-the-audit), check H9) then adds the `howtoai` line. The setting itself does not need it.
+If the workspace has no `AGENTS.md`, say so and offer `skill-audit`'s workspace audit to draft one; the plugin audit ([Run the audit](#run-the-audit), checks H9 and H11) then adds the `howtoai` lines. The setting itself does not need it.
 
 Run `set` with the answer and without `--write`, for example `set --dev-mode on --workspace "<workspace>"` (add `--source-folder` or `--plugins-folder` only for a folder that is not the default). Show the user its `diff` (the `howtoai` key in `AGENTS/settings.json`; other tools' keys stay as they are), the `previous` setting when there is one, and the `pointer` it writes to `~/.claude/howtoai/install.json` (which workspace holds the setting, and where the plugin is). After their yes, run it again with `--write`.
 
 When the files are not on disk yet (dev mode on with no `howtoai/` in the plugins folder), run `set --write` now and again after the clone, from the clone's own `devmode.py`, so the pointer's `howtoai_root` points at the clone.
 
-Show the user each of the `problems` in `git`, and fix one only after their yes; with dev mode off (`git.required` false) they are advice only. Show its `notes` too: in a multi-repo workspace they name the root files that stay local, and need no fix.
+Show the user each of the `problems` in `git`, and fix one only after their yes; with dev mode off (`git.required` false) they are advice only. Show its `notes` too; they need no fix.
 
-- **`AGENTS/` not in a repository** (the `settings`, `skills`, `agents`, or `docs` problem, or a multi-repo `notes` line for them): offer `git init "<workspace>/AGENTS"`, so `AGENTS/` is a repository of its own, and a `.gitignore` in it with `state/` (run records and caches), and `plugins/` only when the plugins folder is a git clone of its own; a plain copy the user keeps in `AGENTS/` is tracked like the rest. Write the `.gitignore` with the file tools after showing it.
-- **The workspace itself not in a repository:** offer `git init "<workspace>"` only when the user wants the whole workspace under one repository, never in a multi-repo workspace, where it would nest the user's repositories in a new one.
+- **`AGENTS/` has no Git** (`git.agents_git.repo` is `null`: neither `AGENTS/` nor the workspace folder is a repository, or the workspace repository ignores `AGENTS/`): ask once, offering the choices in `git.agents_git.fixes`: `agents`, set up Git in `git.agents_git.folder` (recommended), or `workspace`, put the whole workspace folder under Git instead. `workspace` is there only when the workspace folder is not a repository and none of its subfolders is, so it never nests the user's repositories in a new one. Run `git init` in the folder the user picks, and write a `.gitignore` in it with `state/` (run records and caches; `AGENTS/state/` in a workspace repository), and the plugins folder only when it is a git clone of its own; a plain copy the user keeps in `AGENTS/` is tracked like the rest. Write the `.gitignore` with the file tools after showing it. When the workspace repository ignores `AGENTS/`, the other way is to remove `AGENTS/` from that `.gitignore`; offer it next to `agents`. When `git.agents_git.repo` is set, ask nothing about it.
 - Never add, commit, create a remote, or push: the first commit can hold private files, so it is the user's.
 - **Ignored:** show which folder, and ask whether to change that `.gitignore` or leave it.
+- **`settings.json` must not be shared** (the workspace has a `settings.template.json`): offer to add `settings.json` to that repository's `.gitignore` (written with the file tools after showing it) and, when Git still tracks it, `git rm --cached` on it, which keeps the file on this computer; another clone that pulls that change loses its copy and rebuilds it with [Resolve the workspace settings](#resolve-the-workspace-settings). Run each only after the user's yes.
 - **Anything else:** show the message and list it under Missing in [Summarize](#summarize).
 
-Dev mode needs working Git. With dev mode on, go on to linking only when Git is installed and `git.problems` is empty (a multi-repo workspace counts); if the user declines a fix, offer dev mode off and run `set` again.
+Dev mode needs working Git. With dev mode on, go on to linking only when Git is installed and `git.problems` is empty; if the user declines a fix, offer dev mode off and run `set` again.
 
 ## Install or link
 
@@ -85,6 +89,33 @@ Skip the Dev mode on section.
 4. **Create.** After the user's yes, run each planned `link` with `--write`. A Developer Mode error stops the agent links only: report it with its fix and go on.
 5. **Duplicates.** A marketplace copy beside the links is found and fixed in [Run the audit](#run-the-audit).
 
+## Resolve the workspace settings
+
+Only when the workspace has `AGENTS/settings.template.json`, the team's shared settings ([The shared template](docs/dev-mode.md#the-shared-template)); otherwise skip this section. This computer's `AGENTS/settings.json` is built from it, so the other plugins' installs and the tools find their settings.
+
+1. Run `settings --workspace "<workspace>"` without `--write`. Tell the user the folders it found, each with how (`remote`, `default`, `saved`) and a warning for each that does not exist (`exists` false).
+2. For each name in `missing`, ask the user where that folder is on this computer, relative to the workspace, giving its `about`, and its `default` as the recommendation (or the folder whose remote matched, when you see one). A folder the user does not have yet, such as a repository they have not cloned, can still be given by the name it will have. A folder marked `may_be_missing` belongs to an optional tool (for example the backups folder of local deploys, which a user who never deploys on their own computer does not need): say so, and the user can keep the default even when it does not exist. Ask all of them in one round.
+3. Run it again with one `--local NAME=FOLDER` per answer, still without `--write`, until `complete` is true. Show the `diff`, and name the `replaced_keys`: the template's values replace those keys in the file, so a value the user changed only in their own `settings.json` is lost; when they want to keep it, the change belongs in the template, made and shared by them first. The `howtoai` key and the `kept_keys` stay as they are.
+4. After the user's yes, run it with the same `--local` options and `--write`.
+
+On a rerun the saved answers are used, so only a folder the template added since is asked.
+
+## Point the repositories to the workspace
+
+Only when the workspace's `AGENTS/settings.json` lists its repositories in `workspace.repositories` (a multi-repo workspace whose team keeps the list in the template); otherwise skip this section. Each repository then gets an `AGENTS.md` whose first line under the title points to the workspace's `AGENTS.md`, so a session started inside one repository, with any agent tool, is told where the higher-level and project instructions are. An existing `CLAUDE.md` gets the same line, because Claude Code reads no `AGENTS.md` beside one. A file Git does not track is added to the repository's `.gitignore`, so the list is visible; that `.gitignore` change shows in `git status`. A tracked `AGENTS.md` or `CLAUDE.md` gets the line the same way; nothing is committed.
+
+1. Run `child-agents --workspace "<workspace>"` without `--write`. Show the user each repository's files with their `action` and `diff`, and name each repository that is `missing` or `not a repository`, which is skipped.
+2. A file with a `note` is one Git tracks, such as a team's `CLAUDE.md`: say that its change shows in `git status` and that committing it is the user's choice.
+3. After the user's yes, run it again with `--write`.
+
+## Set up the tools' records
+
+The tools keep their records (registries, lessons, logs) in `AGENTS/state/<tool>/` of the workspace the pointer names, never in their own folders, so the plugin stays safe to publish; `skill-audit`'s `references/storage-conventions.md` says where everything goes. Run `status` and read `paths.state`.
+
+1. **Records from an older layout.** Look for a `state/` folder in a skill of the `howtoai` folder (`<howtoai root>/skills/*/state/`) and, with dev mode off, of each installed copy of the plugin under `~/.claude/plugins/`. Each file goes to `<paths.state>/<skill>/` under the same name: `skill-builder`'s `registry.md` and `lessons.md`, `skill-audit`'s `exceptions.md`, `exclusions.md`, and `run-log.md`, and `skill-design`'s `design-log.md`.
+2. **First install.** When `<paths.state>/skill-builder/registry.md` or `lessons.md` is missing after step 1, copy it from `<howtoai root>/skills/skill-builder/assets/` (an empty registry and lessons file), because `skill-builder` stops when its records are missing. `skill-audit` and `skill-design` create their records on first use.
+3. Show the user one list of the moves and new files, and after their yes make them with the file tools. Never move over a file that already exists: list it and ask which to keep. Remove each `state/` folder emptied by a move; one left behind is reported by `skill-audit`'s check K1.
+
 ## Allow the weekly audit
 
 Only when the user has, or wants, the weekly `skill-audit` scheduled task: nobody is present in that run, so without an allow rule in `~/.claude/settings.json` it stalls on a permission prompt. Otherwise skip this section.
@@ -95,6 +126,22 @@ Only when the user has, or wants, the weekly `skill-audit` scheduled task: nobod
    - **An allow list without either:** add the rule as one more entry.
    - **No file, or no allow list:** merge in `{"permissions": {"allow": ["<rule>"]}}`, keeping everything else.
 3. The user makes the edit, because permission rules are theirs: never write it yourself or through another skill. When they say it is done, read the file again and confirm that it is valid JSON with the rule in it. When they leave it, put it under Missing in [Summarize](#summarize).
+
+## Offer the general rules
+
+The workspace's `AGENTS.md` keeps its rules for agents in `## Rules for agents`, the first section after `## Contents`: first the plugins' key-skill lines, which [Run the audit](#run-the-audit) and the `howtoai-dev` install add, then general rules the team owns. Skip this section when the workspace has no `AGENTS.md`.
+
+1. Compare that section with the rules below. A rule counts as there when the section already says the same thing in any wording; never replace or reword one.
+2. Offer the missing ones once, in one preview, filled in: `<findings log>` is the workspace's `workspace.findings_log` setting, written relative to the workspace; when that setting is empty, write `is reported to the user as you go, never with a secret or personal data.` in place of `goes into [<findings log>](<findings log>) as you go, never with a secret or personal data, and you tell the user about it.` Say that the team can add its own details later, such as the pages its production changes follow, and that no audit checks this wording.
+3. After the user's yes, add them at the end of the section with the file tools; when the section is missing, add it as the first section after `## Contents`, with its Contents entry first. A no stands for this run: list it under Missing in [Summarize](#summarize).
+
+```markdown
+- **Never touch production.** Do not run commands, queries, or deployments against production databases, clusters, or storage; production changes are done by the team, following its own procedures.
+- **No secrets in files or chat.** Do not copy passwords, connection strings, keys, or tokens into new files, commits, or messages.
+- **Branches and PRs.** Work on a feature branch from the repository's default branch, and never push to the default branch directly.
+- **One repository per change** unless the task needs more; each repository has its own Git history.
+- **Log security findings.** Every vulnerability or security finding you come across, even one unrelated to your task, goes into [<findings log>](<findings log>) as you go, never with a secret or personal data, and you tell the user about it. Fixing it stays a separate change unless the user asks.
+```
 
 ## Run the audit
 
@@ -113,7 +160,9 @@ howtoai install
 - Git: working (or: <problems>)
 - Dev mode: on, source folder `<source>`, plugins `<plugins>` (or: off, marketplace install)
 - Links: <n> created, <n> already fine, <n> refused (<names>)
-- AGENTS.md and AGENTS/settings.json: <what changed in which workspace>
+- AGENTS.md and AGENTS/settings.json: <what changed in which workspace; with a template, the local folders set>
+- Repositories: <n> AGENTS.md created, <n> pointer lines added, <n> already fine, <n> skipped (or: no repositories listed)
+- Records: <n> moved to AGENTS/state, <n> created (or: already in place)
 - Settings: allow rule for the weekly audit in place (or: not needed; or: waits for the user's edit)
 - Missing: <dependencies or steps still open, with their fix>
 ```

@@ -53,7 +53,7 @@ over base. Every command takes --base-dir and --user-dir to replace the default 
             project date that passed means the codebase's version is out of support, an upgrade to
             plan, not a fault.
   check-skills SKILLS_DIR
-            For every dev-* skill except dev-core and dev-workbook, checks that each stage file (or
+            For every dev-* skill except dev-core, dev-workbook, and dev-library (foundations, not stages), checks that each stage file (or
             SKILL.md when there are no stages) calls workbook.py resolve.
 
 Exit code 0 on success, 1 with {"ok": false, "error": ...} on a usage or file error. validate and
@@ -1117,7 +1117,7 @@ def cmd_check_skills(a):
     results = []
     for d in sorted(globmod.glob(os.path.join(a.skills_dir, "dev-*"))):
         name = os.path.basename(d)
-        if name in ("dev-core", "dev-workbook") or not os.path.isdir(d):
+        if name in ("dev-core", "dev-workbook", "dev-library") or not os.path.isdir(d):
             continue
         named = [os.path.join(d, *rel.split("/")) for rel in CONSULT_FILES.get(name, ())]
         if named and any(os.path.isfile(f) for f in named):

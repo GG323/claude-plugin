@@ -16,7 +16,7 @@ For a review finding, note every stage whose rules or facts would have caught it
 | Stage | It let the problem through when |
 | --- | --- |
 | `plan` | The plan or a work item never stated the behaviour, the edge case, or the constraint. |
-| `tests` | The plan stated it, but no test checks it, or a test checks the wrong thing. |
+| `tests` | The plan stated it, but no test checks it, or a test checks the wrong thing. A test the user chose not to write or run (no tests first, and test not picked after the build) is the user's choice, not a `tests` miss: name that choice instead. |
 | `workbook` | A technology fact or project convention that would have prevented it is missing or wrong in a workbook. |
 | `build` | The plan, tests, and workbooks were right, and the build did not follow them (the ladder, a workbook statement, scope). |
 | `review` | An earlier review round saw the code and no viewpoint covers this kind of problem. |

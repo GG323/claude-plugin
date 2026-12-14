@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" id="d2">
+  <bpmn:process id="OrderReview" name="Order review" isExecutable="true">
+    <bpmn:userTask id="UserTask_ReviewRefund" name="Review refund">
+      <bpmn:extensionElements>
+        <camunda:formData>
+          <camunda:formField id="completeOption" type="enum">
+            <camunda:value id="MGR_APPROVE" name="MGR_APPROVE" />
+            <camunda:value id="MGR_REJECT" name="MGR_REJECT" />
+          </camunda:formField>
+        </camunda:formData>
+        <camunda:inputOutput>
+          <camunda:inputParameter name="activities">{
+  "MGR_COMPLETE": [
+    { "type": 1, "preview": true, "variables": { "templateCode": "RefundRejectedFinal", "destination": "FinanceUsers" } }
+  ]
+}</camunda:inputParameter>
+        </camunda:inputOutput>
+      </bpmn:extensionElements>
+    </bpmn:userTask>
+  </bpmn:process>
+</bpmn:definitions>

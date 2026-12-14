@@ -6,7 +6,7 @@
 - Build exactly what the plan approved, following the [core rules](../SKILL.md#core-rules) and the recall-note lessons the plan applied. Use [the example](../examples/example-target-skill.md) as a shape reference.
 - When the plan reuses or adapts a candidate (a skill, tool, or procedure, from any source, already on this computer or not), first run the `skill-finder` skill (for example, `/skill-finder`) on it, at its "Vet and install a candidate" section, with the candidate, whether it is reused or adapted, and the approved plan, including the build destination for an adaptation. `skill-finder` does the whole vetting; this skill does none of it itself and copies no candidate file on its own. Give the user its vetting report and ask for approval; on a clear yes, tell `skill-finder` to install it (reuse) or to place the vetted copy in the build destination (adapt). Never install, copy, or treat a candidate as checked on any other evidence, such as its mark, an earlier vetting, or its being installed already. Reusing it as published ends Build there; adapting it continues below with the copy `skill-finder` placed as the existing skill. A failed or declined candidate goes back to [Plan](plan.md#inspect-the-target-context).
 - When revising an existing skill, first copy its current version to `baseline/` in the [sandbox](../SKILL.md#vocabulary). [Test](test.md#design-candidate-tests) uses the copy as the baseline and deletes it after delivery.
-- When revising, leave only current behavior: remove obsolete instructions and stale references, consolidate overlap, update or remove supporting material that no longer matches, regenerate examples that mislead about the new behavior, and update the target skill's `state/` according to its own rules. When the change comes from a failure in real use, add it as a row in the target skill's **Common failures** section. Preserve unrelated files and behavior.
+- When revising, leave only current behavior: remove obsolete instructions and stale references, consolidate overlap, update or remove supporting material that no longer matches, regenerate examples that mislead about the new behavior, and update the target skill's records according to their own rules. When the change comes from a failure in real use, add it as a row in the target skill's **Common failures** section. Preserve unrelated files and behavior.
 
 ## Hand off or skip writing
 
@@ -36,7 +36,7 @@ Write the workflow, decision points, and meaningful edge cases without spelling 
 - Write the [output contract](../SKILL.md#output-contract) as its own section, including the audience and the deliverable's own format, so the main agent does not add workspace documentation rules (titles, contents lists) to it. For a standardized output, write the fixed structure (or link its template in `assets/`), which data goes in tables or charts, and the default format with the cases that change it.
 - **Look:** make it work first, and write no styling into the target skill. Write the look the plan chose under [Look and design](../references/skill-types.md#every-target-skill) (item 11): a template in `assets/` that you make now with `skill-design`, stamped with what it was built from, and that a script or fixed step fills each run. The target skill never calls `skill-design` at runtime.
 - If the plan uses the [idea-generation option](../SKILL.md#idea-generation-option), write the agreed count, split, model choice, and an explicit **Choose one** step into the workflow.
-- If the plan uses `state/` or external sources, write their update/prune rules and failure handling into the workflow, per [Working memory and sources](../SKILL.md#working-memory-and-sources).
+- If the plan keeps records or uses external sources, write their places and update/prune rules and failure handling into the workflow, per [Working memory and sources](../SKILL.md#working-memory-and-sources).
 - **Requirements:** write each requirement the plan applied from [references/skill-types.md](../references/skill-types.md) where it acts:
   - The startup check and input rules in a **Before you start** section at the top of the workflow.
   - Side-effect defaults inside the steps they govern, such as "create a draft; send only after the user approves it".
@@ -73,9 +73,8 @@ Start with `SKILL.md`. Add only the folders the plan approved:
 - `examples/` — complete representative samples.
 - `scripts/` — executable utilities for deterministic work. Document prerequisites and failure messages; keep tiny one-off operations inline instead.
 - `assets/` — templates, images, or boilerplate copied into outputs.
-- `state/` — persistent working memory, when planned.
 
-[Test](test.md#run-and-deliver) adds `evals/` for saved test cases; Build does not create it.
+[Test](test.md#run-and-deliver) adds `evals/` for saved test cases; Build does not create it. A target skill has no `state/` folder: its records go where item 15 of [Every target skill](../references/skill-types.md#every-target-skill) places them.
 
 Link each supporting file from `SKILL.md` with a relative path and a note on when to use it. Keep each piece of reference information (facts, templates, domain knowledge) in one place; stage instructions follow the stage rules above. For material shared by several skills, follow the target repository's convention and keep one copy in a stable project-level location.
 

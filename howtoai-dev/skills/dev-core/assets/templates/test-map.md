@@ -1,6 +1,6 @@
 # {title}: test map
 
-Change `{change_id}` · Work item: {n, or "whole plan"} · Written by `dev-test` (Write route) · Red check: {not run / passed / failed}
+Change `{change_id}` · Work item: {n, or "whole plan"} · Written by `dev-test` (Write route) · Red check: {not run / passed / failed / not run: written after the build}
 
 Every Verification criterion and acceptance criterion has exactly one row. A criterion that cannot be tested here keeps its row with the level `manual` or `not verifiable here` and the reason.
 
@@ -8,7 +8,7 @@ Every Verification criterion and acceptance criterion has exactly one row. A cri
 
 | # | Criterion | Source | Level | Test file | Test name | Expected red reason | Red result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| {1} | {criterion, as the plan words it} | {plan.md Verification / wi/<n>.md / plan.md must not change / plan.md Assumptions} | {unit / integration / e2e / manual / not verifiable here} | {path} | {test name} | {assertion fails / member missing / route returns 404; "passes now and after" for must-not-change rows} | {failed as expected / passed early / failed for another reason / not run; "passed" or "failed" for must-not-change rows} |
+| {1} | {criterion, as the plan words it} | {plan.md Verification / wi/<n>.md / plan.md must not change / plan.md Assumptions} | {unit / integration / e2e / manual / not verifiable here} | {path} | {test name} | {assertion fails / member missing / route returns 404; "passes now and after" for must-not-change rows} | {failed as expected / passed early / failed for another reason / not run / after the build: no red check; "passed" or "failed" for must-not-change rows} |
 
 ## Characterization tests
 

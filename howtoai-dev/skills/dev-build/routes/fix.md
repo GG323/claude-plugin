@@ -1,6 +1,6 @@
 # Route: fix
 
-Done: every fix-now finding of the latest review is applied as the smallest full fix, each hunk traced to its finding ID, the gate passes, and the build is recorded with the stage at `test`, so `dev-test` and then `dev-review` run again. Entered from [SKILL.md](../SKILL.md#routes) at stage `human-review`.
+Done: every fix-now finding of the latest review is applied as the smallest full fix, each hunk traced to its finding ID, the gate passes, and the build is recorded with the stage at `test` when the after-build choice includes test (or the change has none), else at `review`, so the tests, when picked, and then `dev-review` run again. Entered from [SKILL.md](../SKILL.md#routes) at stage `human-review`.
 
 ## Start the fix
 
@@ -18,6 +18,6 @@ Done: every fix-now finding of the latest review is applied as the smallest full
 
 ## Gate and record
 
-1. Run the gate with `--label after` and fix within `build.max_fix_rounds`, as in [Run the gate](build.md#run-the-gate), except the tests: `dev-test`'s Run route runs them at stage `test`, after this route.
-2. Write `build-<n>.md` with Route `fix` and the file tools, run `BUILD check`, and record the build with `"route": "fix"`, as in [Record and hand on](build.md#record-and-hand-on); the stage moves to `test`.
+1. Run the gate with `--label after` and fix within `build.max_fix_rounds`, as in [Run the gate](build.md#run-the-gate), except the tests: when the user picked test, `dev-test`'s Run route runs them at stage `test`, after this route.
+2. Write `build-<n>.md` with Route `fix` and the file tools, run `BUILD check`, and record the build with `"route": "fix"`, as in [Record and hand on](build.md#record-and-hand-on); then `DEVCORE state "<change folder>" --patch '{"stage": "<test or review>"}'`: `test` when the latest `after build:` approval names test or there is none, else `review`.
 3. Close with the short report: the findings fixed, any you could not fix and why, the gate, and the Skipped or unchecked lines.

@@ -11,6 +11,10 @@ import sys
 import tempfile
 import unittest
 
+
+def same_path(a, b):
+    return bool(a) and os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
 SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "devmode.py")
 
 AGENTS_MD = """# Test workspace
@@ -226,6 +230,102 @@ class DevModeTest(unittest.TestCase):
         r = self.run_cmd("status", code=1)
         self.assertEqual([x["name"] for x in r["links"]], ["demo"], "unlink must stay possible")
 
+    # ---- settings from the template ----------------------------------------------------
+
+    TEMPLATE = {
+        "$local": {
+            "app": {"about": "the app repository", "default": "App", "remote": "example.com/_git/App"},
+            "wiki": {"about": "the wiki copy", "default": "WIKI"},
+            "sandbox": {"about": "scratch work", "default": "_sandbox", "may_be_missing": True},
+        },
+        "tool": {"cwd": "<local:app>/src", "paths": ["<local:wiki>/docs", "<local:sandbox>/**"], "n": 3,
+                 "store": "AGENTS/index"},
+    }
+
+    def write_template(self, data=None):
+        path = os.path.join(self.ws, "AGENTS", "settings.template.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(json.dumps(self.TEMPLATE if data is None else data))
+        return path
+
+    def test_settings_without_template_does_nothing(self):
+        r = self.run_cmd("settings", "--workspace", self.ws, "--write")
+        self.assertFalse(r["template_exists"])
+        self.assertFalse(r["written"])
+        self.assertFalse(os.path.exists(self.settings_file()))
+
+    def test_settings_lists_missing_and_writes_nothing(self):
+        self.write_template()
+        os.makedirs(os.path.join(self.ws, "WIKI"))
+        r = self.run_cmd("settings", "--workspace", self.ws)
+        self.assertFalse(r["complete"])
+        self.assertEqual([m["name"] for m in r["missing"]], ["app"])
+        self.assertEqual({f["name"]: f["found_by"] for f in r["found"]}, {"sandbox": "default", "wiki": "default"})
+        r = self.run_cmd("settings", "--workspace", self.ws, "--write", code=1)
+        self.assertIn("app", r["error"])
+        self.assertFalse(os.path.exists(self.settings_file()), "nothing is written while a folder is missing")
+
+    def test_settings_fills_values_and_keeps_own_keys(self):
+        self.write_template()
+        self.write_settings({"howtoai": {"dev_mode": True}, "mine": {"x": 1}, "tool": {"cwd": "old"}})
+        r = self.run_cmd("settings", "--workspace", self.ws, "--local", "app=Repos/App", "--local", "wiki=Docs")
+        self.assertTrue(r["complete"])
+        self.assertIn("AGENTS/settings.json", r["diff"])
+        self.assertEqual(r["replaced_keys"], ["tool"])
+        self.assertEqual(self.read_settings()["tool"], {"cwd": "old"}, "a preview writes nothing")
+        self.run_cmd("settings", "--workspace", self.ws, "--local", "app=Repos/App", "--local", "wiki=Docs", "--write")
+        data = self.read_settings()
+        self.assertEqual(data["tool"], {"cwd": "Repos/App/src", "paths": ["Docs/docs", "_sandbox/**"], "n": 3,
+                                        "store": "AGENTS/index"})
+        self.assertEqual(data["howtoai"], {"dev_mode": True}, "the install choice is never taken from the template")
+        self.assertEqual(data["mine"], {"x": 1}, "keys the template lacks are kept")
+        self.assertEqual(data["$local"], {"app": "Repos/App", "sandbox": "_sandbox", "wiki": "Docs"})
+        # A rerun takes a changed template value and keeps the saved answers without asking again
+        t = json.loads(json.dumps(self.TEMPLATE))
+        t["tool"]["n"] = 4
+        self.write_template(t)
+        r = self.run_cmd("settings", "--workspace", self.ws, "--write")
+        self.assertEqual({f["name"]: f["found_by"] for f in r["found"]}, {"app": "saved", "sandbox": "saved", "wiki": "saved"})
+        self.assertEqual(self.read_settings()["tool"]["n"], 4)
+        self.assertEqual(self.read_settings()["tool"]["cwd"], "Repos/App/src")
+        self.assertFalse(self.run_cmd("settings", "--workspace", self.ws)["changed"], "a second rerun changes nothing")
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_settings_finds_a_repository_by_its_remote(self):
+        self.write_template()
+        repo = os.path.join(self.ws, "my-app")
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        subprocess.run(["git", "-C", repo, "remote", "add", "origin", "https://user@example.com/_git/App.git"], check=True)
+        other = os.path.join(self.ws, "app-docs")
+        subprocess.run(["git", "init", "-q", other], check=True)
+        subprocess.run(["git", "-C", other, "remote", "add", "origin", "https://example.com/_git/App-Docs"], check=True)
+        os.makedirs(os.path.join(self.ws, "WIKI"))
+        r = self.run_cmd("settings", "--workspace", self.ws)
+        self.assertEqual({f["name"]: (f["folder"], f["found_by"]) for f in r["found"]}["app"], ("my-app", "remote"))
+
+    def test_settings_refuses_bad_answers_and_templates(self):
+        self.write_template()
+        for value in ("app=../App", "app=C:/App", "app=C:App", "app=", "app= /", "nope=App", "app"):
+            with self.subTest(value=value):
+                self.run_cmd("settings", "--workspace", self.ws, "--local", value, code=2)
+        self.write_template({"tool": {"cwd": "<local:app>/src"}})
+        r = self.run_cmd("settings", "--workspace", self.ws, code=1)
+        self.assertIn("<local:app>", r["error"])
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_git_health_wants_settings_ignored_with_a_template(self):
+        self.set_on()
+        self.write_template()
+        subprocess.run(["git", "init", "-q", self.ws], check=True)
+        g = self.run_cmd("status")["git"]
+        self.assertIn("must not be shared", " ".join(g["problems"]))
+        with open(os.path.join(self.ws, ".gitignore"), "w", encoding="utf-8") as f:
+            f.write("AGENTS/settings.json\n")
+        g = self.run_cmd("status")["git"]
+        self.assertEqual(g["problems"], [])
+        self.assertTrue(g["repos"]["settings"])
+
     # ---- Git -------------------------------------------------------------------------
 
     def test_git_health_without_repository(self):
@@ -233,8 +333,60 @@ class DevModeTest(unittest.TestCase):
         g = self.run_cmd("status")["git"]
         self.assertFalse(g["ok"])
         self.assertTrue(g["required"])
-        self.assertIn("not in a Git repository", " ".join(g["problems"]))
+        self.assertIn("has no Git repository", " ".join(g["problems"]))
+        self.assertEqual(len(g["problems"]), 1, "one problem for AGENTS, not one per folder in it")
+        self.assertIsNone(g["agents_git"]["repo"])
+        self.assertEqual(g["agents_git"]["fixes"], ["agents", "workspace"])
         self.assertFalse(os.path.exists(os.path.join(self.ws, ".git")), "the script never runs git init")
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_agents_with_its_own_repository_is_enough(self):
+        self.set_on()
+        subprocess.run(["git", "init", "-q", os.path.join(self.ws, "AGENTS")], check=True)
+        g = self.run_cmd("status")["git"]
+        self.assertEqual(g["problems"], [])
+        self.assertTrue(same_path(g["agents_git"]["repo"], os.path.join(self.ws, "AGENTS")))
+        self.assertEqual(g["agents_git"]["fixes"], [])
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_workspace_repository_is_enough(self):
+        self.set_on()
+        subprocess.run(["git", "init", "-q", self.ws], check=True)
+        g = self.run_cmd("status")["git"]
+        self.assertEqual(g["problems"], [])
+        self.assertTrue(same_path(g["agents_git"]["repo"], self.ws))
+
+    def test_repository_above_the_workspace_does_not_count(self):
+        os.makedirs(os.path.join(self.tmp, ".git"))
+        self.set_on()
+        g = self.run_cmd("status")["git"]
+        self.assertFalse(g["ok"])
+        self.assertIsNone(g["agents_git"]["repo"])
+        self.assertIn("above the workspace does not count", " ".join(g["problems"]))
+        self.assertEqual(g["agents_git"]["fixes"], ["agents", "workspace"])
+
+    def test_repository_above_a_multi_repo_workspace_keeps_it_multi_repo(self):
+        os.makedirs(os.path.join(self.tmp, ".git"))
+        os.makedirs(os.path.join(self.ws, "app", ".git"))
+        self.set_on()
+        g = self.run_cmd("status")["git"]
+        self.assertEqual(g["layout"], "multi-repo")
+        self.assertEqual(g["agents_git"]["fixes"], ["agents"], "no workspace repository around the user's repositories")
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_workspace_repository_that_ignores_agents_does_not_count(self):
+        self.set_on()
+        subprocess.run(["git", "init", "-q", self.ws], check=True)
+        with open(os.path.join(self.ws, ".gitignore"), "w", encoding="utf-8") as f:
+            f.write("AGENTS/\n")
+        g = self.run_cmd("status")["git"]
+        self.assertFalse(g["ok"])
+        self.assertIsNone(g["agents_git"]["repo"])
+        self.assertEqual(g["agents_git"]["fixes"], ["agents"], "the workspace already is a repository")
+        self.assertEqual(len(g["problems"]), 1, g["problems"])
+        self.assertIn("ignored by the workspace repository", g["problems"][0])
+        subprocess.run(["git", "init", "-q", os.path.join(self.ws, "AGENTS")], check=True)
+        self.assertEqual(self.run_cmd("status")["git"]["problems"], [], "AGENTS's own repository fixes it")
 
     def test_git_is_advice_only_with_dev_mode_off(self):
         self.run_cmd("set", "--dev-mode", "off", "--workspace", self.ws, "--write")
@@ -394,6 +546,121 @@ class DevModeTest(unittest.TestCase):
         self.assertEqual(r["blocks"][0]["action"], "replace")
         self.assertNotIn("A local rule.", self.read_agents())
 
+    # ---- child-agents ----------------------------------------------------------------
+
+    def child_ws(self, repos):
+        """A workspace with AGENTS.md, settings listing `repos`, and a git repository for each."""
+        self.write_agents()
+        os.makedirs(os.path.join(self.ws, "AGENTS"), exist_ok=True)
+        with open(os.path.join(self.ws, "AGENTS", "settings.json"), "w", encoding="utf-8") as f:
+            json.dump({"workspace": {"repositories": repos}}, f)
+        paths = []
+        for rel in repos:
+            repo = os.path.join(self.ws, rel)
+            subprocess.run(["git", "init", "-q", repo], check=True)
+            paths.append(repo)
+        return paths
+
+    def read(self, *parts):
+        with open(os.path.join(*parts), encoding="utf-8") as f:
+            return f.read()
+
+    def test_child_agents_no_list_does_nothing(self):
+        self.write_agents()
+        os.makedirs(os.path.join(self.ws, "AGENTS"))
+        with open(os.path.join(self.ws, "AGENTS", "settings.json"), "w", encoding="utf-8") as f:
+            json.dump({"workspace": {}}, f)
+        r = self.run_cmd("child-agents", "--workspace", self.ws, "--write")
+        self.assertFalse(r["changed"])
+        self.assertIn("nothing to do", r["note"])
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_child_agents_creates_and_ignores(self):
+        repo, = self.child_ws(["App"])
+        r = self.run_cmd("child-agents", "--workspace", self.ws)
+        self.assertTrue(r["changed"])
+        self.assertFalse(os.path.exists(os.path.join(repo, "AGENTS.md")))  # preview writes nothing
+        self.assertEqual(r["repositories"][0]["files"][0]["action"], "create")
+        self.run_cmd("child-agents", "--workspace", self.ws, "--write")
+        text = self.read(repo, "AGENTS.md")
+        self.assertTrue(text.startswith("# App\n\n> Higher-level and project instructions are in [../AGENTS.md](../AGENTS.md)"))
+        self.assertIn("## Contents", text)
+        self.assertIn("/AGENTS.md", self.read(repo, ".gitignore"))
+        self.assertEqual(subprocess.run(["git", "-C", repo, "check-ignore", "-q", "AGENTS.md"]).returncode, 0)
+        again = self.run_cmd("child-agents", "--workspace", self.ws, "--write")
+        self.assertFalse(again["changed"])  # a rerun changes nothing
+        self.assertEqual(self.read(repo, ".gitignore").count("/AGENTS.md"), 1)
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_child_agents_adds_line_under_title_and_deeper_link(self):
+        repo, = self.child_ws(["repos/App"])
+        with open(os.path.join(repo, "AGENTS.md"), "w", encoding="utf-8", newline="") as f:
+            f.write("---\r\nx: 1\r\n---\r\n# App rules\r\n\r\nKeep this.\r\n")
+        self.run_cmd("child-agents", "--workspace", self.ws, "--write")
+        with open(os.path.join(repo, "AGENTS.md"), encoding="utf-8", newline="") as f:
+            text = f.read()
+        self.assertIn("# App rules\r\n\r\n> Higher-level and project instructions are in [../../AGENTS.md](../../AGENTS.md): read it first.\r\n", text)
+        self.assertTrue(text.startswith("---\r\nx: 1\r\n---\r\n"))
+        self.assertIn("Keep this.", text)
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_child_agents_tracked_claude_and_agents_get_line(self):
+        repo, = self.child_ws(["App"])
+        for name in ("CLAUDE.md", "AGENTS.md"):
+            with open(os.path.join(repo, name), "w", encoding="utf-8") as f:
+                f.write("# Team file\n\nKeep this.\n")
+        subprocess.run(["git", "-C", repo, "add", "CLAUDE.md", "AGENTS.md"], check=True)
+        r = self.run_cmd("child-agents", "--workspace", self.ws, "--write")
+        files = {f["file"]: f for f in r["repositories"][0]["files"]}
+        for name in ("CLAUDE.md", "AGENTS.md"):
+            self.assertEqual(files[name]["action"], "insert")
+            self.assertTrue(files[name]["tracked"])
+            self.assertIn("git status", files[name]["note"])
+            self.assertEqual(self.read(repo, name), "# Team file\n\n> Higher-level and project instructions are in "
+                             "[../AGENTS.md](../AGENTS.md): read it first.\n\nKeep this.\n")
+        self.assertFalse(os.path.exists(os.path.join(repo, "CLAUDE.local.md")))
+        exclude = os.path.join(repo, ".gitignore")
+        self.assertNotIn("/AGENTS.md", self.read(exclude) if os.path.isfile(exclude) else "")  # tracked: not excluded
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_child_agents_dot_claude_link_and_blank_after_line(self):
+        repo, = self.child_ws(["App"])
+        os.makedirs(os.path.join(repo, ".claude"))
+        with open(os.path.join(repo, ".claude", "CLAUDE.md"), "w", encoding="utf-8") as f:
+            f.write("```\n# not a title\n```\n# Rules\nText right under.\n")
+        with open(os.path.join(repo, ".gitignore"), "w", encoding="utf-8", newline="") as f:
+            f.write("bin/")
+        self.run_cmd("child-agents", "--workspace", self.ws, "--write")
+        self.assertEqual(self.read(repo, ".claude", "CLAUDE.md"),
+                         "```\n# not a title\n```\n# Rules\n\n> Higher-level and project instructions are in "
+                         "[../../AGENTS.md](../../AGENTS.md): read it first.\n\nText right under.\n")
+        ignore = self.read(repo, ".gitignore")
+        self.assertTrue(ignore.startswith("bin/\n") and ignore.endswith("/.claude/CLAUDE.md\n"), ignore)
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_child_agents_no_claude_md_is_not_created(self):
+        repo, = self.child_ws(["App"])
+        self.run_cmd("child-agents", "--workspace", self.ws, "--write")
+        self.assertFalse(os.path.exists(os.path.join(repo, "CLAUDE.md")))
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_child_agents_reports_missing_and_non_repo(self):
+        self.child_ws(["App"])
+        with open(os.path.join(self.ws, "AGENTS", "settings.json"), "w", encoding="utf-8") as f:
+            json.dump({"workspace": {"repositories": ["App", "Gone", "Plain"]}}, f)
+        os.makedirs(os.path.join(self.ws, "Plain"))
+        r = self.run_cmd("child-agents", "--workspace", self.ws)
+        states = [x["state"] for x in r["repositories"]]
+        self.assertEqual(states, ["ok", "missing", "not a repository"])
+
+    def test_child_agents_refuses_unresolved_placeholder(self):
+        self.write_agents()
+        os.makedirs(os.path.join(self.ws, "AGENTS"))
+        with open(os.path.join(self.ws, "AGENTS", "settings.json"), "w", encoding="utf-8") as f:
+            json.dump({"workspace": {"repositories": ["<local:App>"]}}, f)
+        r = self.run_cmd("child-agents", "--workspace", self.ws, code=1)
+        self.assertIn("settings command", r["error"])
+
     def other_workspace(self):
         other = os.path.join(os.path.dirname(self.ws), "other-" + os.path.basename(self.ws))
         os.makedirs(other)
@@ -459,15 +726,20 @@ class DevModeTest(unittest.TestCase):
             f.write("{}")
         return base
 
-    def test_multi_repo_root_is_a_note_not_a_problem(self):
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_multi_repo_needs_git_in_agents(self):
         for name in ("app", "infra"):
             os.makedirs(os.path.join(self.ws, name, ".git"))
-        self.run_cmd("set", "--dev-mode", "off", "--workspace", self.ws, "--write")
+        self.set_on()
         g = self.run_cmd("status", "--workspace", self.ws)["git"]
-        self.assertTrue(g["ok"], g)
+        self.assertFalse(g["ok"], "AGENTS without Git is a problem in a multi-repo workspace too")
         self.assertEqual(g["layout"], "multi-repo")
         self.assertEqual([os.path.basename(p) for p in g["nested_repos"]], ["app", "infra"])
-        self.assertIn("stays local", " ".join(g["notes"]))
+        self.assertEqual(g["agents_git"]["fixes"], ["agents"], "no workspace repository around the user's repositories")
+        self.assertNotIn("workspace folder instead", " ".join(g["problems"]))
+        subprocess.run(["git", "init", "-q", os.path.join(self.ws, "AGENTS")], check=True)
+        g = self.run_cmd("status", "--workspace", self.ws)["git"]
+        self.assertTrue(g["ok"], g)
         self.assertFalse(os.path.exists(os.path.join(self.ws, ".git")), "the script never runs git init")
 
     def test_plain_folder_without_repositories_is_still_a_problem(self):
@@ -476,8 +748,9 @@ class DevModeTest(unittest.TestCase):
         g = self.run_cmd("status")["git"]
         self.assertFalse(g["ok"])
         self.assertEqual(g["layout"], "single-repo")
-        self.assertIn("not in a Git repository", " ".join(g["problems"]))
+        self.assertIn("has no Git repository", " ".join(g["problems"]))
 
+    @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_shared_clone_keeps_the_owners_pointer(self):
         clone = self.fake_clone(os.path.join(self.ws, "AGENTS", "plugins"))
         self.set_on()
@@ -491,6 +764,7 @@ class DevModeTest(unittest.TestCase):
         self.assertEqual(r["setting"]["source_folder"], "AGENTS")
         self.assertEqual(self.read_settings(other)["howtoai"]["plugins_folder"], clone.replace("\\", "/"),
                          "an absolute shared clone is written as it is")
+        subprocess.run(["git", "init", "-q", os.path.join(other, "AGENTS")], check=True)
         st = self.run_cmd("status", "--workspace", other)
         self.assertTrue(st["dev_mode"])
         self.assertEqual(os.path.normcase(os.path.normpath(st["paths"]["plugins"])),

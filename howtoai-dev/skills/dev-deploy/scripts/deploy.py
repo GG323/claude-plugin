@@ -3,7 +3,7 @@
 Usage (Python 3, standard library only; every command prints one JSON object):
   py -3 -I -B deploy.py discover --workspace WS
   py -3 -I -B deploy.py target   list|show|write --workspace WS [--name N] [--file ENTRY.json] [--write]
-  py -3 -I -B deploy.py gate     --workspace WS --target N [--change CHANGE_DIR] [--new-file PATH ...]
+  py -3 -I -B deploy.py gate     --workspace WS --target N [--change CHANGE_DIR]
   py -3 -I -B deploy.py approve  --workspace WS --target N --step ID --command CMD [--minutes M]
   py -3 -I -B deploy.py use      --workspace WS --id A<n> --command CMD [--now ISO]
   py -3 -I -B deploy.py check    --url URL [--expect 200] [--contains TEXT] [--retries 5] [--wait 3]
@@ -11,6 +11,7 @@ Usage (Python 3, standard library only; every command prints one JSON object):
                                  --approved A [--change CHANGE_DIR] [--checks C] [--now ISO]
   py -3 -I -B deploy.py self-edit --workspace WS --trigger T --quote Q --change-text C --route R
                                  --status S [--change CHANGE_DIR] [--now ISO]
+  py -3 -I -B deploy.py conflicts --repo REPO [--base REF] [--working-tree]
 
 discover   Lists what the workspace already has for deploying: container files (Dockerfile,
            compose), Kubernetes manifests (YAML with apiVersion and kind), Helm charts, Kustomize,
@@ -20,12 +21,11 @@ discover   Lists what the workspace already has for deploying: container files (
 target     The workspace's targets file, <ws>/AGENTS/state/deploy-targets.json. write validates one
            entry (from --file) and, only with --write, adds or replaces it; without --write it
            prints the preview.
-gate       Checks what code can: the target exists, the work is committed (git status clean
-           apart from AGENTS/ (tooling, settings, and run state), the plan folder, and the deploy files a first setup just wrote,
-           given as --new-file), and, with --change, the change is at
+gate       Checks what code can: the target exists, and, with --change, the change is at
            stage deploy with an accepted human review, a green latest test run, and a green
-           run that started at stage test since the last tests or build. Lists
-           checks_run and checks_skipped.
+           run that started at stage test since the last tests or build. When the change has
+           an "after build:" approval (the user's pick of test, review, deploy), the review
+           and test checks run only for the steps it names. Lists checks_run and checks_skipped.
 approve    Records one approved step in <ws>/AGENTS/state/approvals.json with its exact
            command and an expiry (default: the target's approval_minutes, else 30). Run it only
            after the user's yes for that step.
@@ -38,10 +38,17 @@ check      An HTTP check with retries: status code and optional text. Commands c
 log        Adds a run row to the deploy log: <change>/deploy-log.md with --change, else
            <ws>/AGENTS/state/deploy-log.md; the file is created from assets/deploy-log.md.
 self-edit  Adds a row to the deploy log's Self-edits table.
+conflicts  A trial merge, in memory, of the branch's commits and the staged change (with
+           --working-tree also tracked unstaged changes, through a throwaway index copy that is
+           removed afterwards) into --base (default origin/HEAD, as last fetched; never
+           fetches). Lists conflicts, files changed on both sides, what it included, the files
+           it left out (untracked, and unstaged without --working-tree), behind and ahead counts, and when the
+           repository last fetched. Needs git 2.38 or later.
 
-Exit code 0 when the command ran (gate and check: "ok" says whether they passed); 1 with
-{"ok": false, "error": "..."} on any error. Writes only the targets file (target write
---write), the approvals file, and the deploy log.
+Exit code 0 when the command ran (gate, check, and conflicts: "ok" says whether they passed); 1
+with {"ok": false, "error": "..."} on any error. Writes only the targets file (target write
+--write), the approvals file, the deploy log, and, for conflicts, unreferenced git objects
+(no branch, ref, index, or working-tree change).
 """
 
 import argparse
@@ -320,53 +327,6 @@ def get_target(ws, name):
 
 # ---------------------------------------------------------------- gate
 
-def git(ws, *args):
-    return subprocess.run(["git", "-c", "core.quotepath=off", "-c", f"safe.directory={ws}", "-C", ws, *args],
-                          capture_output=True, text=True, encoding="utf-8")
-
-
-def repositories(ws):
-    """The repository around the workspace and each one inside it, relative to the workspace, and each .git git rejects."""
-    found, broken = [], []
-    if git(ws, "rev-parse", "--is-inside-work-tree").returncode == 0:
-        if git(ws, "check-ignore", "-q", ".").returncode != 0:  # a repository that ignores the workspace versions none of it
-            found.append(".")
-    elif os.path.isfile(os.path.join(ws, ".git")) or (os.path.isdir(os.path.join(ws, ".git")) and os.listdir(os.path.join(ws, ".git"))):
-        broken.append(".")
-    skip = {".git", "node_modules", ".venv", "venv"}
-    for folder, dirs, files in os.walk(ws):
-        if folder != ws and (".git" in files or (".git" in dirs and os.listdir(os.path.join(folder, ".git")))):
-            rel = os.path.relpath(folder, ws).replace(os.sep, "/")
-            top = git(folder.replace(os.sep, "/"), "rev-parse", "--show-toplevel")
-            same = top.returncode == 0 and os.path.realpath(top.stdout.strip()) == os.path.realpath(folder)
-            (found if same else broken).append(rel)
-        dirs[:] = [d for d in dirs if d not in skip and not (folder == ws and d.lower() == "agents")
-                   and not getattr(os.path, "isjunction", lambda p: False)(os.path.join(folder, d))]
-    return found, broken
-
-
-def unversioned(ws, repos, plan_folder):
-    """Top-most paths that lie in no repository, so no commit check can see them."""
-    if "." in repos:
-        return []
-    loose = []
-    for folder, dirs, files in os.walk(ws):
-        rel = os.path.relpath(folder, ws).replace(os.sep, "/")
-        base = "" if rel == "." else rel + "/"
-        loose += [base + f for f in files]
-        down = []
-        for d in dirs:
-            path = base + d
-            if path in repos or path in (plan_folder,) or path.lower() == "agents" or d == ".git":
-                continue
-            if any(r.startswith(path + "/") for r in repos):
-                down.append(d)
-            else:
-                loose.append(path + "/")
-        dirs[:] = down
-    return sorted(loose)
-
-
 def stage_test_problems(state, runs):
     """The newest run that started at stage test must be green and newer than the last work on the change.
 
@@ -398,6 +358,15 @@ def stage_test_problems(state, runs):
     return []
 
 
+def after_build(state):
+    """The steps the user's latest "after build:" approval names, or None when there is none."""
+    picks = [str(x.get("what", "")) for x in state.get("approvals", []) if str(x.get("what", "")).startswith("after build:")]
+    if not picks:
+        return None
+    words = [w.strip() for w in picks[-1][len("after build:"):].split(",") if w.strip()]
+    return [] if words == ["none"] else words
+
+
 def cmd_gate(a):
     ws = os.path.abspath(a.workspace)
     run, skipped, problems = [], [], []
@@ -406,47 +375,6 @@ def cmd_gate(a):
         get_target(ws, a.target)
     except Fail as e:
         problems.append(str(e))
-    run.append("work committed")
-    repos, broken = repositories(ws)
-    for repo in broken:
-        problems.append(f"work committed: {repo} has a .git that git does not accept")
-    if not repos:
-        problems.append("work committed: no git repository at, above, or inside the workspace")
-    plan_folder = "AGENTS/plans"
-    if a.change:
-        plan_folder = os.path.relpath(os.path.dirname(os.path.abspath(a.change)), ws).replace("\\", "/")
-    new_files = [n.replace("\\", "/").strip("/") for n in (a.new_file or [])]
-    dirty = []
-    for repo in repos:
-        root = ws if repo == "." else os.path.join(ws, repo).replace("\\", "/")
-        status = git(root, "status", "--porcelain", "--untracked-files=all")
-        if status.returncode != 0:
-            problems.append(f"work committed: git status failed in {repo}: {status.stderr.strip()[:200]}")
-            continue
-        prefix = git(root, "rev-parse", "--show-prefix").stdout.strip() if repo == "." else ""
-        for line in status.stdout.splitlines():
-            path = line[3:].strip().strip('"')
-            if repo != ".":
-                path = f"{repo}/{path}"
-            else:
-                if prefix and path.startswith(prefix):
-                    path = path[len(prefix):]
-                elif prefix:
-                    path = f"(outside the workspace) {path}"
-                if line.startswith("??") and path.rstrip("/") in repos:
-                    continue  # an untracked repository inside, checked on its own; a submodule's pointer still counts
-            if path.lower().startswith("agents/") or path.lower() == "agents" or path.startswith(plan_folder + "/") or path == plan_folder:
-                continue
-            if any(path == n or path.startswith(n.rstrip("/") + "/") for n in new_files):
-                continue
-            dirty.append(line[:3] + path)
-    if dirty:
-        problems.append("uncommitted changes: " + "; ".join(dirty[:10]))
-    loose = unversioned(ws, repos, plan_folder) if repos else []
-    if loose:
-        more = f" and {len(loose) - 10} more" if len(loose) > 10 else ""
-        skipped.append({"check": "work committed for files outside every repository",
-                        "reason": "not versioned, so not checked: " + "; ".join(loose[:10]) + more})
     if not a.change:
         skipped.append({"check": "dev process gate (stage, human review, test run)",
                         "reason": "no --change: a deploy outside the dev process"})
@@ -455,18 +383,33 @@ def cmd_gate(a):
         if not os.path.isfile(sp):
             raise Fail(f"no state.json in {a.change}")
         st = json.loads(read(sp))
-        run += ["stage deploy", "human review accepted", "latest test run green", "latest run started at stage test green and newer than the last build"]
+        picked = after_build(st)
+        want_review = picked is None or "review" in picked
+        want_test = picked is None or "test" in picked
+        run.append("stage deploy")
         if st.get("stage") != "deploy":
             problems.append(f"the change is at stage {st.get('stage')}, not deploy")
-        if not any(str(x.get("what", "")).startswith("human review") for x in st.get("approvals", [])):
-            problems.append("no accepted human review in the change's approvals")
-        runs = st.get("test_runs", [])
-        if not runs:
-            problems.append("no test run recorded")
-        elif runs[-1].get("result") != "green":
-            problems.append(f"the latest test run is {runs[-1].get('result')}, not green")
-        if runs:
-            problems += stage_test_problems(st, runs)
+        if picked is not None:
+            run.append("deploy picked after the build")
+            if "deploy" not in picked:
+                problems.append("the user's choice after the build does not include deploy")
+        if want_review:
+            run.append("human review accepted")
+            if not any(str(x.get("what", "")).startswith("human review") for x in st.get("approvals", [])):
+                problems.append("no accepted human review in the change's approvals")
+        else:
+            skipped.append({"check": "human review accepted", "reason": "the user did not pick review after the build"})
+        if want_test:
+            run += ["latest test run green", "latest run started at stage test green and newer than the last build"]
+            runs = st.get("test_runs", [])
+            if not runs:
+                problems.append("no test run recorded")
+            elif runs[-1].get("result") != "green":
+                problems.append(f"the latest test run is {runs[-1].get('result')}, not green")
+            if runs:
+                problems += stage_test_problems(st, runs)
+        else:
+            skipped.append({"check": "test runs green", "reason": "the user did not pick test after the build"})
         for x in st.get("approvals", []):
             if x.get("unverified"):
                 skipped.append({"check": f"approval verified against the reply log: {x.get('what')}",
@@ -605,6 +548,71 @@ def cmd_self_edit(a):
     return {"ok": True, "path": path, "row": row}
 
 
+# ---------------------------------------------------------------- conflicts
+
+def git(repo, *args, env=None, ok=(0,)):
+    r = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", env=env)
+    if r.returncode not in ok:
+        raise Fail(f"git {' '.join(args[:2])} failed: {(r.stderr or r.stdout).strip()[:300]}")
+    return r
+
+
+def cmd_conflicts(a):
+    repo = os.path.abspath(a.repo)
+    if not os.path.isdir(repo):
+        raise Fail(f"no folder {repo}")
+    git(repo, "rev-parse", "--git-dir")
+    base = a.base or git(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD", ok=(0, 1, 128)).stdout.strip()
+    if not base:
+        raise Fail("no --base and no origin/HEAD; run git remote set-head origin --auto, or pass --base")
+    git(repo, "rev-parse", "--verify", base + "^{commit}")
+    env = dict(os.environ, GIT_AUTHOR_NAME="deploy.py", GIT_AUTHOR_EMAIL="deploy.py@localhost",
+               GIT_COMMITTER_NAME="deploy.py", GIT_COMMITTER_EMAIL="deploy.py@localhost")
+    tmp_index = None
+    if a.working_tree:  # staged plus tracked unstaged changes, in a throwaway index
+        tmp_index = os.path.join(repo, git(repo, "rev-parse", "--git-path", "index").stdout.strip())
+        tmp_copy = tmp_index + ".deploy-conflicts"
+        shutil.copyfile(tmp_index, tmp_copy)
+        env["GIT_INDEX_FILE"] = tmp_copy
+        git(repo, "add", "-u", env=env)
+    try:
+        tree = git(repo, "write-tree", env=env).stdout.strip()
+    finally:
+        if tmp_index:
+            os.remove(env["GIT_INDEX_FILE"])
+    snap = git(repo, "commit-tree", tree, "-p", "HEAD", "-m", "deploy.py conflicts snapshot", env=env).stdout.strip()
+    mt = git(repo, "merge-tree", "--write-tree", "--name-only", base, snap, ok=(0, 1, 129))
+    if mt.returncode == 129 or "usage" in mt.stderr.lower():
+        raise Fail("git merge-tree --write-tree needs git 2.38 or later")
+    lines = mt.stdout.splitlines()
+    conflicts = []
+    for l in lines[1:]:
+        if not l.strip():
+            break
+        conflicts.append(l.strip())
+    mb = git(repo, "merge-base", base, snap).stdout.strip()
+    ours = set(git(repo, "diff", "--name-only", mb, snap).stdout.split("\n")) - {""}
+    theirs = set(git(repo, "diff", "--name-only", mb, base).stdout.split("\n")) - {""}
+    head_tree = git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+    included = ["the branch's commits"] + ([("staged and tracked changes" if a.working_tree else "staged changes")]
+                                           if tree != head_tree else [])
+    # what the snapshot left out: tracked edits not staged (without --working-tree), and untracked files
+    left_out = [] if a.working_tree else git(repo, "diff", "--name-only").stdout.splitlines()
+    left_out += git(repo, "ls-files", "--others", "--exclude-standard").stdout.splitlines()
+    fetch_head = os.path.join(repo, git(repo, "rev-parse", "--git-path", "FETCH_HEAD").stdout.strip())
+    fetched = (datetime.datetime.fromtimestamp(os.path.getmtime(fetch_head)).isoformat(timespec="minutes")
+               if os.path.isfile(fetch_head) else None)
+    return {"ok": mt.returncode == 0, "repo": repo, "base": base, "base_fetched": fetched,
+            "branch": git(repo, "branch", "--show-current").stdout.strip() or None,
+            "head": git(repo, "rev-parse", "--short", "HEAD").stdout.strip(),
+            "behind": int(git(repo, "rev-list", "--count", "HEAD.." + base).stdout.strip()),
+            "ahead": int(git(repo, "rev-list", "--count", base + "..HEAD").stdout.strip()),
+            "included": " and ".join(included), "left_out": sorted(set(left_out) - {""}),
+            "changed": sorted(ours), "conflicts": conflicts, "both_changed": sorted(ours & theirs),
+            "snapshot": snap}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="deploy.py")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -613,7 +621,7 @@ def main(argv=None):
     p.add_argument("--workspace", required=True); p.add_argument("--name"); p.add_argument("--file")
     p.add_argument("--write", action="store_true")
     p = sub.add_parser("gate"); p.add_argument("--workspace", required=True); p.add_argument("--target", required=True)
-    p.add_argument("--change"); p.add_argument("--new-file", action="append")
+    p.add_argument("--change")
     p = sub.add_parser("approve"); p.add_argument("--workspace", required=True)
     p.add_argument("--target", required=True); p.add_argument("--step", required=True)
     p.add_argument("--command", required=True); p.add_argument("--minutes", type=int); p.add_argument("--now")
@@ -629,9 +637,12 @@ def main(argv=None):
     for k in ("trigger", "quote", "change-text", "route", "status"):
         p.add_argument("--" + k, required=True)
     p.add_argument("--change"); p.add_argument("--now")
+    p = sub.add_parser("conflicts"); p.add_argument("--repo", required=True); p.add_argument("--base")
+    p.add_argument("--working-tree", action="store_true")
     a = ap.parse_args(argv)
     cmds = {"discover": cmd_discover, "target": cmd_target, "gate": cmd_gate, "approve": cmd_approve,
-            "use": cmd_use, "check": cmd_check, "log": cmd_log, "self-edit": cmd_self_edit}
+            "use": cmd_use, "check": cmd_check, "log": cmd_log, "self-edit": cmd_self_edit,
+            "conflicts": cmd_conflicts}
     try:
         res = cmds[a.cmd](a)
     except (Fail, ValueError, OSError, json.JSONDecodeError, KeyError) as e:

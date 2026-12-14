@@ -59,7 +59,7 @@ class ReviewTests(unittest.TestCase):
     def test_round_one_diff_includes_uncommitted_tests_and_leaves_records_out(self):
         write(os.path.join(self.ws, "src", "calc.py"), "def f(n):\n    a = 1\n    b = 2\n    return n * 2\n")
         write(os.path.join(self.ws, "tests", "test_calc.py"), "def test_f():\n    assert f(2) == 4\n")
-        write(os.path.join(self.ws, "tests", "TESTING.md"), "# Testing\n")
+        write(os.path.join(self.ws, "AGENTS", "test", "TESTING.md"), "# Testing\n")
         write(os.path.join(self.cdir, "build-1.md"), "# b\n")
         before = git(self.ws, "status", "--porcelain")
         code, d = self.r("diff", "--round", "1")

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" id="d1">
+  <bpmn:process id="OrderApproval" name="Order approval" isExecutable="true">
+    <bpmn:startEvent id="start" name="Order submitted" />
+    <bpmn:serviceTask id="notifyWorkflow" name="Notify on approval" camunda:type="external" camunda:topic="order-approved" />
+    <bpmn:serviceTask id="notifySupplier" name="Notify supplier" camunda:class="Mini.Workers.NotifySupplierDelegate" />
+    <bpmn:userTask id="review" name="Review Order" />
+    <bpmn:serviceTask id="mailApproved" name="Mail approval" camunda:type="external" camunda:topic="send-mail">
+      <bpmn:extensionElements><camunda:inputOutput><camunda:inputParameter name="templateCode">ORDER_APPROVED</camunda:inputParameter></camunda:inputOutput></bpmn:extensionElements>
+    </bpmn:serviceTask>
+  </bpmn:process>
+</bpmn:definitions>

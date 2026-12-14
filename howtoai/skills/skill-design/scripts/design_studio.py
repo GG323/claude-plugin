@@ -9,7 +9,8 @@
   py -3 design_studio.py delete <slug> --confirm <slug>
   py -3 design_studio.py apply-house <slug>
 
-Every command also takes `--db PATH` (default `~/.claude/howtoai/designs.db`, or env HOWTOAI_DESIGN_DB),
+Every command also takes `--db PATH` (default `AGENTS/state/skill-design/designs.db` in the main development
+workspace that ~/.claude/howtoai/install.json names, else ~/.claude/skill-design/designs.db; or env HOWTOAI_DESIGN_DB),
 `--runtime PATH` (default `~/.claude/howtoai/design-studio.json`, or env HOWTOAI_DESIGN_RUNTIME), and
 `--root PATH` (the skill folder; default this skill, used for the page, the seed, and `apply-house`).
 
@@ -61,8 +62,21 @@ SKILL = HERE.parent
 APP = "howtoai-design-studio"
 DEFAULT_PORT = 47615
 HOME_DIR = Path.home() / ".claude" / "howtoai"
-DEFAULT_DB = HOME_DIR / "designs.db"
+# The runtime file stays here: the command-pane mod reads it to find a running studio.
 DEFAULT_RUNTIME = HOME_DIR / "design-studio.json"
+
+
+def default_db():
+    """The designs are skill-design's records: AGENTS/state/skill-design/ of the main development
+    workspace that ~/.claude/howtoai/install.json names (skill-audit's storage conventions); without
+    that pointer, the per-user folder ~/.claude/skill-design/."""
+    try:
+        ws = json.loads((HOME_DIR / "install.json").read_text(encoding="utf-8")).get("workspace")
+    except (OSError, ValueError, AttributeError):
+        ws = None
+    if ws:
+        return Path(ws) / "AGENTS" / "state" / "skill-design" / "designs.db"
+    return Path.home() / ".claude" / "skill-design" / "designs.db"
 REFERO_URL = "https://styles.refero.design/style/c556ab50-a242-4854-9395-450c0004bac5"
 HOUSE_SLUG = "howtoai-house"
 HOUSE_NAME = "HowToAI house"
@@ -1329,7 +1343,7 @@ def cmd_list(store: Store) -> int:
 
 def main(argv=None) -> int:
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--db", default=argparse.SUPPRESS, help="SQLite database (default ~/.claude/howtoai/designs.db)")
+    common.add_argument("--db", default=argparse.SUPPRESS, help="SQLite database (default AGENTS/state/skill-design/designs.db in the main workspace)")
     common.add_argument("--runtime", default=argparse.SUPPRESS, help="runtime file (default ~/.claude/howtoai/design-studio.json)")
     common.add_argument("--root", default=argparse.SUPPRESS, help="skill folder (default: this skill)")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, parents=[common])
@@ -1362,7 +1376,7 @@ def main(argv=None) -> int:
     ah.add_argument("slug")
     a = ap.parse_args(argv)
 
-    db = Path(getattr(a, "db", None) or os.environ.get("HOWTOAI_DESIGN_DB") or DEFAULT_DB).expanduser().resolve()
+    db = Path(getattr(a, "db", None) or os.environ.get("HOWTOAI_DESIGN_DB") or default_db()).expanduser().resolve()
     rt = Path(getattr(a, "runtime", None) or os.environ.get("HOWTOAI_DESIGN_RUNTIME") or DEFAULT_RUNTIME).expanduser().resolve()
     root = Path(getattr(a, "root", None) or SKILL).resolve()
     store = Store(db, root)

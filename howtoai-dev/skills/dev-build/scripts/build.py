@@ -10,17 +10,22 @@ start  Snapshots the working tree as a git tree object (a temporary index, `git 
        write-tree`): untracked files that are not ignored are included, and the real index, HEAD,
        branches, and files are not touched. Writes <change>/raw/build-<n>/snapshot.json with the
        tree, the work item (a number or "whole"), the route, and for the Fix route the review file.
+       On the Build route, a change that chose tests first (its stage history holds tests-first, or a
+       red-check run is recorded for this work) must have a latest red check that is red.
 hunks  Diffs the snapshot against the working tree now and lists every changed hunk with its ID:
        "path:start-end" (lines in the new file) or "path:<line>d" (lines deleted after that line),
        "path:binary" for a binary file. Each hunk has a class: code, test (testing.test_globs),
        protected (build.protected_globs), or manifest (a package manifest). The plan folder,
-       AGENTS/ (tooling, settings, and run state), and TESTING.md files (dev-test owns them) are left out.
+       AGENTS/ (tooling, settings, testing notes, and run state), and folders
+       matching testing.exempt_globs (default _sandbox/**, never searched for repositories) are left out.
 gate   Runs one gate command and records it in <change>/raw/build-<n>/gate.json under the label.
        The command must equal the command of the gate item NAME in build.gate (no ad-hoc commands).
        Records the exit code, duration, the working tree's tree ID, and the last output lines.
 check  Checks <change>/build-<n>.md against the hunks, the test map or review, the state, and
        the gate records. Prints passed, errors, warnings, the checks it ran, and the checks it
-       skipped with the reason (the work-item test run on the Fix route).
+       skipped with the reason (the work-item test run on the Fix route, and on the Build route
+       of a change that did not choose tests first). Without a test map, a whole-plan build
+       traces to V<n>, the nth row of plan.md's Verification table.
 
 Exit code 0 when the command ran (check prints "passed": false on findings); 1 with
 {"ok": false, "error": "..."} on any error. Writes only <change>/raw/build-<n>/ and git objects.
@@ -49,7 +54,7 @@ MANIFESTS = re.compile(r"(^|/)(package\.json|pyproject\.toml|requirements[^/]*\.
 SECRET = re.compile(r"((password|pwd|secret|token|apikey|api_key|accountkey|sharedaccesskey)\s*[=:]\s*)[^;\s\"']+"
                     r"|://[^/\s:@]+:[^@\s/]+@|\b(sk|ghp|xox[abprs])[-_][A-Za-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY", re.I)
 HUNK_HDR = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
-REF = re.compile(r"^(T\d+|C\d+|AC\d+|R\d+-[A-Z]?\d+)$")
+REF = re.compile(r"^(T\d+|C\d+|V\d+|AC\d+|R\d+-[A-Z]?\d+)$")
 PLACEHOLDER = re.compile(r"\{[A-Za-z\"][^{}\n]*\}")
 TAIL_LINES = 40
 
@@ -128,6 +133,15 @@ def git(ws, *args, env=None):
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv"}  # never a name a repository could have
 
 
+def exempt_globs(settings):
+    """testing.exempt_globs: scratch and test-harness folders (default _sandbox/**), never searched or snapshotted."""
+    return settings.get("testing", {}).get("exempt_globs", ["_sandbox/**"])
+
+
+def exempt_dir(rel, globs):
+    return match(rel + "/", globs) or match(rel + "/x", globs)
+
+
 def git_top(folder):
     p = subprocess.run(["git", "-c", f"safe.directory={folder.replace(os.sep, '/')}", "rev-parse", "--show-toplevel"],
                        cwd=folder, capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
@@ -155,13 +169,16 @@ def repositories(ws, settings):
     elif "not a git repository" not in top.stderr:
         raise Fail(f"git rev-parse failed: {top.stderr.strip()[:300]}")
     plans = settings.get("plan_folder", "AGENTS/plans")
+    scratch = exempt_globs(settings)
     for folder, dirs, files in os.walk(ws):
         if folder != ws and (".git" in files or (".git" in dirs and os.listdir(os.path.join(folder, ".git")))):
             if not any(os.path.realpath(folder) == os.path.realpath(r) for r in roots):
                 if os.path.realpath(git_top(folder) or "") != os.path.realpath(folder):
                     raise Fail(f"{os.path.relpath(folder, ws)} has a .git that git does not accept; repair or remove it")
                 roots.append(folder)
+        here = os.path.relpath(folder, ws).replace(os.sep, "/")
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not (folder == ws and (d == plans or d.lower() == "agents"))
+                         and not exempt_dir(d if here == "." else f"{here}/{d}", scratch)
                          and not getattr(os.path, "isjunction", lambda p: False)(os.path.join(folder, d)))
     if not roots:
         raise Fail(f"no git repository at, above, or inside {ws}")
@@ -175,9 +192,8 @@ def pathspecs(ws, settings, root, repos):
     specs = []
     if inside != ".." and not inside.startswith("../"):  # the workspace lies in this repository
         base = "" if inside == "." else inside + "/"
-        specs += [f":(exclude){base}{plans}", f":(exclude){base}AGENTS", f":(exclude,glob){base}**/TESTING.md"]
-    else:
-        specs.append(":(exclude,glob)**/TESTING.md")
+        specs += [f":(exclude){base}{plans}", f":(exclude){base}AGENTS"]
+        specs += [f":(exclude,glob){base}{g}" for g in exempt_globs(settings)]
     links = gitlinks(root) if len(repos) > 1 else set()
     below = [os.path.relpath(other, root).replace(os.sep, "/") for _, other in repos]
     below = [rel for rel in below if rel not in (".", "..") and not rel.startswith("../")]
@@ -246,8 +262,7 @@ def tree_now(ws, settings):
     """Tree ID of the working tree as `git add -A` would stage it, through a throwaway index, in every
     repository of the workspace.
 
-    The plan folder, AGENTS/ (tooling, settings, and run state), and TESTING.md files (dev-test rewrites their Latest run section after
-    every run) are left out, so records written during the build do not change it."""
+    The plan folder and AGENTS/ (tooling, settings, testing notes, and run state) are left out, so records written during the build do not change it."""
     repos = repositories(ws, settings)
     return join_trees([(key, repo_tree(ws, settings, root, repos)) for key, root in repos])
 
@@ -358,7 +373,7 @@ def repo_hunks(ws, settings, root, base, head):
         rel = os.path.relpath(abs_path, ws).replace(os.sep, "/")
         if rel.startswith("../"):
             continue
-        if rel.startswith(skip) or rel.lower().startswith("agents/") or rel == "TESTING.md" or rel.endswith("/TESTING.md"):
+        if rel.startswith(skip) or rel.lower().startswith("agents/"):
             continue
         hid = rel + hid[len(path):]
         result.append({"id": hid, "path": rel, "class": classify(rel, settings)})
@@ -370,6 +385,11 @@ def snapshot(cdir, n):
     if not snap:
         raise Fail(f"no snapshot for build {n}; run start first")
     return snap
+
+
+def tests_first(state):
+    """True when the change chose tests first: its stage history holds tests-first."""
+    return any(h.get("stage") == "tests-first" for h in state.get("history") or [])
 
 
 def cmd_start(a):
@@ -391,6 +411,9 @@ def cmd_start(a):
     if a.route == "build":
         checks = [r for r in state.get("test_runs") or [] if r.get("route") == "red-check"
                   and (a.wi == "whole" or str(r.get("wi")) in ("None", "whole", a.wi))]
+        if not checks and not tests_first(state):
+            checks = None  # the user did not choose tests first: no red check is needed
+    if a.route == "build" and checks is not None:
         latest = {}
         for run in checks:
             if a.wi != "whole" or str(run.get("wi")) in ("None", "whole"):
@@ -496,6 +519,13 @@ def known_refs(cdir, snap):
                     if m:
                         refs.add(f"{prefix}{m.group(1)}")
             break
+    else:
+        if wi == "whole":  # no test map: the plan's Verification rows, V1, V2, ...
+            path = os.path.join(cdir, "plan.md")
+            if os.path.isfile(path):
+                with open(path, encoding="utf-8") as f:
+                    rows = table_rows(section(f.read(), "Verification: success and proof"))
+                refs.update(f"V{i}" for i in range(1, len(rows) + 1))
     if wi != "whole":
         path = os.path.join(cdir, "wi", f"{wi}.md")
         if os.path.isfile(path):
@@ -558,7 +588,7 @@ def cmd_check(a):
 
     refs = known_refs(cdir, snap)
     if not refs:
-        errors.append("no test-map rows, acceptance criteria, or fix-now findings found to trace to")
+        errors.append("no test-map rows, Verification rows, acceptance criteria, or fix-now findings found to trace to")
     traced = {}
     for row in table_rows(section(text, "Trace")):
         if len(row) < 4:
@@ -576,9 +606,10 @@ def cmd_check(a):
             errors.append(f"{hid}: Traces to is empty")
         for r in cited:
             if not REF.fullmatch(r):
-                errors.append(f"{hid}: {r!r} is not a trace ID (T<n>, C<n>, AC<n>, or a finding ID like R1-C3)")
+                errors.append(f"{hid}: {r!r} is not a trace ID (T<n>, C<n>, V<n>, AC<n>, or a finding ID like R1-C3)")
             elif r not in refs:
-                errors.append(f"{hid}: {r} is not in this build's test map, acceptance criteria, or fix-now findings")
+                errors.append(f"{hid}: {r} is not in this build's test map, Verification rows, acceptance criteria, "
+                              "or fix-now findings")
         for lid in [x.strip() for x in row[2].split(",") if x.strip()]:
             if lid not in ladder:
                 errors.append(f"{hid}: ladder {lid!r} is not a row of Ladder decisions")
@@ -625,11 +656,15 @@ def cmd_check(a):
     tests = None
     checks_run = ["placeholders", "ladder", "trace", "protected-files", "gate"]
     skipped = []
+    red_checks = [r for r in state.get("test_runs") or [] if r.get("route") == "red-check"]
     if snap["route"] == "fix":
         skipped.append({"check": "wi-tests", "reason": "Fix route: dev-test's Run route runs the tests at stage test, after the fix"})
+    elif not red_checks and not tests_first(state):
+        skipped.append({"check": "wi-tests", "reason": "the change did not choose tests first: the tests run "
+                                                     "only when the user picks test after the build"})
     else:
         checks_run.append("wi-tests")
-    if snap["route"] == "build":
+    if "wi-tests" in checks_run:
         wi = snap["wi"]
         start = when(snap["at"])
         runs = [r for r in state.get("test_runs") or [] if r.get("route") == "run" and r.get("at")

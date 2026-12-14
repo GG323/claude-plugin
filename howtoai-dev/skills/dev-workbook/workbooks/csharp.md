@@ -103,9 +103,6 @@ Sources:
 ## Commands
 
 - **csharp.commands.001** · `dotnet format` formats a project or solution to the `.editorconfig` settings; pass a `.sln` or `.csproj` to target it. · tags: formatting, cli · source: [dotnet format](https://learn.microsoft.com/dotnet/core/tools/dotnet-format) · confirmed: base, 2026-11-18
-- **csharp.commands.002** · `dotnet format --verify-no-changes` changes nothing and exits non-zero when files would be reformatted, which suits a check step. · tags: formatting, build, cli · source: [dotnet format](https://learn.microsoft.com/dotnet/core/tools/dotnet-format) · confirmed: base, 2026-11-18
-- **csharp.commands.003** · `dotnet format whitespace`, `dotnet format style`, and `dotnet format analyzers` run only that category of rules; `--diagnostics <IDs>` limits the fix to listed rule IDs and `--severity info|warn|error` sets the minimum severity (default `warn`). · tags: formatting, linting, cli · source: [dotnet format](https://learn.microsoft.com/dotnet/core/tools/dotnet-format) · confirmed: base, 2026-11-18
-- **csharp.commands.004** · `dotnet format --include <paths> --exclude <paths>` limits formatting to chosen folders or files, and `--no-restore` skips the implicit restore. · tags: formatting, cli · source: [dotnet format](https://learn.microsoft.com/dotnet/core/tools/dotnet-format) · confirmed: base, 2026-11-18
 - **csharp.commands.005** · MUST · `dotnet format` may restore, compile, and run analyzers from the project, so run it only on trusted code. · tags: formatting, build, access · source: [dotnet format](https://learn.microsoft.com/dotnet/core/tools/dotnet-format) · confirmed: base, 2026-11-18
 
 ## Testing

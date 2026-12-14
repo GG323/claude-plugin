@@ -3,7 +3,7 @@
 Finds the user-made Markdown instruction files in a .claude folder (the global
 ~/.claude by default, or a workspace's .claude, together with the workspace's
 root CLAUDE.md and CLAUDE.local.md), runs the deterministic checks from
-references/checks.md on them (S, L, D, plus I2 for ${CLAUDE_SKILL_DIR} paths),
+references/checks.md on them (S, L, D, K1, plus I2 for ${CLAUDE_SKILL_DIR} paths),
 and prints the result as JSON. Writes nothing. Settings files, hooks, and
 manifests are check_config.py's job.
 
@@ -14,10 +14,14 @@ output styles, rules, CLAUDE.md, AGENTS.md), other Markdown files get the link
 checks only, links must stay inside the candidate, links out of it are not
 followed, and the user's exclusions and accepted exceptions do not apply.
 
+The user's exclusions and accepted exceptions are read from skill-audit's
+records folder, AGENTS/state/skill-audit/ in the main development workspace
+(--records gives another).
+
 Usage:
   py -3 check_md.py [--root <.claude folder> | --candidate <folder>]
                     [--since YYYY-MM-DD] [--files <path> ...] [--no-web]
-                    [--as-of YYYY-MM-DD]
+                    [--as-of YYYY-MM-DD] [--records <folder>]
 """
 
 import argparse
@@ -32,9 +36,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXCLUSIONS = os.path.join(SKILL_DIR, "state", "exclusions.md")
-EXCEPTIONS = os.path.join(SKILL_DIR, "state", "exceptions.md")
+RECORDS = None  # set in main() from --records or the howtoai pointer
 
 # Folders whose files have a format fixed by a tool, a deliverable, or the
 # skill that owns them; an added title or contents list would break them.
@@ -160,7 +162,7 @@ class Audit:
         self.skipped_checks = []
         self.web_links = {}  # url -> list of (path, line)
         self.docs = {}
-        # The target's name as the report and state/exceptions.md show it.
+        # The target's name as the report and the exceptions record show it.
         self.target = os.path.basename(self.workspace_root) if self.workspace_root else "Global folder"
         if self.candidate:
             self.target = "Candidate " + os.path.basename(self.global_dir.rstrip(os.sep))
@@ -207,7 +209,7 @@ class Audit:
         return self.skill_root(path) is not None
 
     def inventory(self):
-        patterns = [] if self.candidate else read_code_bullets(EXCLUSIONS)
+        patterns = [] if self.candidate else read_code_bullets(record("exclusions.md"))
         audited, exempt, excluded, seen = [], [], [], set()
         roots = [self.global_dir] if self.candidate else [os.path.join(self.global_dir, d) for d in TOOL_DIRS]
         candidates = []
@@ -395,6 +397,9 @@ class Audit:
         skill_md = os.path.join(skill_dir, "SKILL.md")
         if not os.path.isfile(skill_md):
             return
+        if os.path.isdir(os.path.join(skill_dir, "state")):
+            self.find("K1", os.path.join(skill_dir, "state"), None,
+                      "A `state/` folder in the skill: records belong in `AGENTS/state/<tool>/` (storage conventions).")
         d = self.doc(skill_md)
         folder = os.path.basename(skill_dir.rstrip(os.sep))
         name = d.field("name")
@@ -450,7 +455,7 @@ class Audit:
                 if self.args.files and not any(os.path.realpath(p).startswith(real_skill + os.sep) for p in audited + exempt):
                     continue  # a --files re-check covers only the skills it touches
                 shown = self.show(os.path.join(skills_root, name, "SKILL.md"))
-                if not any(fnmatch.fnmatch(shown, p) for p in read_code_bullets(EXCLUSIONS)):
+                if not any(fnmatch.fnmatch(shown, p) for p in read_code_bullets(record("exclusions.md"))):
                     self.check_skill(os.path.join(skills_root, name), audited)
         self.check_web()
         accepted = set() if self.candidate else read_exceptions()
@@ -464,9 +469,10 @@ class Audit:
             "audited": [self.show(p) for p in audited],
             "exempt": [self.show(p) for p in exempt],
             "excluded": excluded,
+            "records": None if self.candidate else (RECORDS or "").replace(os.sep, "/") or None,
             "findings": kept,
             "accepted_exceptions": waived,
-            "checks_run": ["S1", "S2", "S3", "L1", "L2", "L4", "D1", "D2", "D3", "I2"]
+            "checks_run": ["S1", "S2", "S3", "L1", "L2", "L4", "D1", "D2", "D3", "I2", "K1"]
                           + ([] if self.args.no_web or self.candidate else ["L3"]),
             "skipped_checks": self.skipped_checks,
             "counts": count_by_check(kept),
@@ -499,11 +505,31 @@ def probe(url):
 
 
 def read_state(path):
-    """A state file's text without fenced blocks, which hold format examples."""
-    if not os.path.isfile(path):
+    """A records file's text without fenced blocks, which hold format examples."""
+    if not path or not os.path.isfile(path):
         return ""
     with open(path, encoding="utf-8") as f:
         return re.sub(r"^\s*(```|~~~).*?^\s*\1\s*$", "", f.read(), flags=re.M | re.S)
+
+
+def records_dir(override=None):
+    """skill-audit's records (exclusions, accepted exceptions, run log): the folder
+    given, else AGENTS/state/skill-audit/ in the main development workspace that
+    ~/.claude/howtoai/install.json names (references/storage-conventions.md).
+    None when there is no pointer yet, which means no records."""
+    if override:
+        return os.path.abspath(os.path.expanduser(override))
+    try:
+        with open(os.path.join(os.path.expanduser("~"), ".claude", "howtoai", "install.json"), encoding="utf-8") as f:
+            ws = json.load(f).get("workspace")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return os.path.join(ws, "AGENTS", "state", "skill-audit") if ws else None
+
+
+def record(name):
+    """The path of one records file, or None when there is no records folder."""
+    return os.path.join(RECORDS, name) if RECORDS else None
 
 
 def read_code_bullets(path):
@@ -513,7 +539,7 @@ def read_code_bullets(path):
 
 def read_exceptions():
     """(check, target, file) from list items written as `check` · `target` · `file` · reason."""
-    return set(re.findall(r"^\s*-\s+`([A-Z]\d+)`[^`]*`([^`]+)`[^`]*`([^`]+)`", read_state(EXCEPTIONS), re.M))
+    return set(re.findall(r"^\s*-\s+`([A-Z]\d+)`[^`]*`([^`]+)`[^`]*`([^`]+)`", read_state(record("exceptions.md")), re.M))
 
 
 def count_by_check(findings):
@@ -539,7 +565,10 @@ def main():
     parser.add_argument("--files", nargs="*", help="only these files (re-check after fixes)")
     parser.add_argument("--no-web", action="store_true", help="skip web link checks")
     parser.add_argument("--as-of", help="date to report as the run date (YYYY-MM-DD)")
+    parser.add_argument("--records", help="skill-audit's records folder (default: AGENTS/state/skill-audit in the main development workspace)")
     args = parser.parse_args()
+    global RECORDS
+    RECORDS = None if args.candidate else records_dir(args.records)
     if args.candidate and not os.path.isdir(args.candidate):
         fail("candidate folder not found: %s" % args.candidate)
     if not args.candidate and not os.path.isdir(os.path.expanduser(args.global_dir)):

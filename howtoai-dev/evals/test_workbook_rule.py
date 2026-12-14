@@ -16,8 +16,8 @@ WORKBOOK = os.path.join(SKILL, "scripts", "workbook.py")
 TOOLS = ["csharp", "docker", "dotnet", "terraform"]
 BASH_MAX = 30000  # longer Bash output is saved to a file and only previewed
 # statement IDs the reviews of the F3 system-test runs cited
-CITED = """csharp.commands.001 csharp.commands.002 csharp.overview.006 csharp.overview.007 csharp.patterns.008 csharp.setup.005
-docker.patterns.004 docker.performance.002 docker.setup.001 dotnet.commands.004 dotnet.overview.002 dotnet.overview.005
+CITED = """csharp.commands.001 csharp.overview.006 csharp.overview.007 csharp.patterns.008 csharp.setup.005
+docker.patterns.004 docker.setup.001 dotnet.commands.004 dotnet.overview.002 dotnet.overview.005
 dotnet.patterns.008 dotnet.setup.001 dotnet.setup.006 dotnet.setup.007 dotnet.testing.001 dotnet.testing.004
 terraform.patterns.004""".split()
 

@@ -13,7 +13,7 @@ Done: `review-<n>.md` tallied from every reviewer's findings and your own test i
 ## Collect the diff
 
 1. Round 1: `REVIEW diff "<change folder>" --round <n>`. A later round: `REVIEW diff "<change folder>" --round <n> --since-build <fix build n>`.
-2. When `empty` is true, say so, set the stage back to `test`, and stop.
+2. When `empty` is true, say so, set the stage back to `test` (to `build` when the user did not pick test after the build), and stop.
 3. `REVIEW receipts "<change folder>" --round <n>` writes `process.md`, the process findings table, into the round's raw folder.
 
 ## Consult the workbook
@@ -42,9 +42,9 @@ Done: `review-<n>.md` tallied from every reviewer's findings and your own test i
 
 ## Inspect the tests
 
-Check the evidence the reviewers can only read about.
+Check the evidence the reviewers can only read about. When the latest `after build:` approval does not name test, the user chose not to run tests: write no temporary test and run nothing (skip steps 2 to 4), and say under **Runs** "no tests run: the user did not pick test after the build".
 
-1. Read the latest test-run report, its result files, and the test data the changed code is tested with: what ran, what passed, which changed lines the tests reach.
+1. Read the latest test-run report, its result files, and the test data the changed code is tested with (with no test run, the existing tests next to the changed code): what ran, what passed, which changed lines the tests reach.
 2. Where a test could confirm or refute a finding, or fill a gap a reviewer named, write a temporary test next to the existing ones, named `Review<n>_<what>` (or the framework's equivalent), end-to-end when the finding is about a user path. Run it through `dev-test`'s Run route as a progress run; its target checks and safety rules apply.
 3. A temporary test that fails as predicted makes the bug **confirmed**, also when no reviewer raised it: add a row to `raw/review-<n>/confirmed.md` in the code reviewers' table shape, with the ID `R<n>-I<m>`, an impact on that scale, the changed line it depends on (or `outside` in Change), and the test as its Mark. Run `FINDINGS collect` again; these rows get confidence 100 and need no score or verdict.
 4. Remove every temporary test and run the tests once more to show the suite is as it was. Keeping one is the user's decision at the human review (a fix-now finding if they agree). A temporary test found still in the suite later is removed, the tests rerun, and noted in Test inspection.

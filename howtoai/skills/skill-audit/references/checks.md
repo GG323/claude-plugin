@@ -12,6 +12,7 @@
 - [Instruction audit checks](#instruction-audit-checks)
 - [Workspace audit checks](#workspace-audit-checks)
 - [Plugin audit checks](#plugin-audit-checks)
+- [Storage checks](#storage-checks)
 - [Suggested actions](#suggested-actions)
 
 ## How to read this file
@@ -23,7 +24,7 @@ Each check has an ID, the convention or source it enforces, and how it is verifi
 
 Every finding is a **defect** (it breaks a stated convention or check) or a **suggestion** (an improvement no convention requires). Scripted findings are defects, except W2's long-text flags and the findings that I5 to I9 mark as suggestions (names the docs do not list, which may be newer than the lists, and risks that still load, such as a package or image not pinned to one version in the user's own configuration). When several checks catch the same problem, report it once under the most specific check (for example, I4 rather than G3 for a `CLAUDE.local.md` that repeats `CLAUDE.md`) and name the others.
 
-**Fixed-format files** (anything under `evals/`, `state/`, or `assets/`) get only the link checks L1 to L4 and the privacy check G4. **Test inputs** (`evals/<case>/files/`) get only G4, because they can be broken on purpose. The scripts call both kinds "exempt".
+**Fixed-format files** (anything under `evals/`, `state/`, or `assets/`) get only the link checks L1 to L4 and the privacy checks G4 and K2. **Test inputs** (`evals/<case>/files/`) get only G4, because they can be broken on purpose. The scripts call both kinds "exempt".
 
 **Candidates.** In a candidate run, the target is one isolated copy of a third-party skill, tool, or procedure. Every check below applies to it as to a tool folder, with these differences: its instruction files are found wherever its layout puts them, including dot-folders it ships such as `.claude/` (only `.git/` is left out); its other Markdown files are exempt; its links must stay inside the candidate (L4); its web links are never requested, so L3 does not run, because a request would tell whoever controls the URL that the candidate is being vetted; and a package or image it runs that is not pinned to one version is a defect (I7, I5, I9). `skill-finder` decides which findings fail the candidate.
 
@@ -121,6 +122,18 @@ These apply to each target, for every tool that ships an [audit file](plugin-aud
 | --- | --- | --- |
 | P1 | Every check the tool's `AUDIT.md` declares for this target passes. The finding names the tool and its check ID. | Scripted; commands after a yes, questions by review |
 | P2 | The `AUDIT.md` follows the format and its paths stay inside their roots. | Scripted |
+
+## Storage checks
+
+These enforce the [storage conventions](storage-conventions.md). K1 and K2 apply to tool folders in [Tool audit](../stages/tool-audit.md); K3 to K5 apply to a workspace's `AGENTS/` folder in [Workspace audit](../stages/workspace-audit.md).
+
+| ID | Check | How |
+| --- | --- | --- |
+| K1 | A skill folder has no `state/` folder, and no folder of a tool, hook, or plugin holds a file a run writes, such as a log, registry, cache, or record of the user's decisions; those belong in `AGENTS/state/<tool>/`. | Scripted (a skill's `state/` folder) and review (other run files) |
+| K2 | Tool files hold no path of one computer (a drive-letter path, a user's home folder, a workspace's own folder names) and no personal data, outside test inputs under `evals/`; the tool reads such values from settings. | Review |
+| K3 | Git leaves out `AGENTS/state/`, and `AGENTS/settings.json` when `settings.template.json` exists, by any ignore rule, including one in a repository above `AGENTS/`. Not run, with the reason, when `AGENTS/` is missing or in no Git repository. | Scripted |
+| K4 | When `AGENTS/settings.template.json` exists, every settings key a workspace tool reads is in it, except the `howtoai` key, which holds each computer's own install choice (dev mode) and lives only in `settings.json`; each folder that differs per computer is a `<local:NAME>` placeholder with a `$local` entry, and a folder only an optional tool needs is marked `may_be_missing`. | Review |
+| K5 | The topic folders of shared files at the `AGENTS/` root (not the ones Git leaves out, such as `plans/`) hold no secrets, personal data, one computer's paths, or records only a tool reads; such records are in `AGENTS/state/`. | Review |
 
 ## Suggested actions
 

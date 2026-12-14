@@ -67,7 +67,7 @@ Instruction files that describe a procedure use these words, one meaning each:
 | Own files are linked; everything else is code | A global skill runs in every workspace, so a link to another folder breaks. | `[Plan](stages/plan.md)`, but `` `skill-creator` `` |
 | A jump has a link; consecutive sections have none | Agents read in order; an unlinked jump is missed, and a needless link invites skipping. | `If no AGENTS.md exists, go to [Create AGENTS.md](#create-agentsmd).` |
 | A skipping route says so at its end | Without it, the agent also runs the sections it should pass over. | "Skip the Meeting route section." |
-| Files under `evals/`, `state/`, or `assets/` keep their own format | Test inputs, run state, and templates break if a title or contents list is added. | `state/run-log.md` stays a table in its own format. |
+| Files under `evals/`, `state/`, or `assets/` keep their own format | Test inputs, run state, and templates break if a title or contents list is added. | `AGENTS/state/skill-audit/run-log.md` stays a table in its own format. |
 
 ## Which version applies
 

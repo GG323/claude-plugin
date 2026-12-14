@@ -8,8 +8,8 @@ First in every run, from [Before you start](../SKILL.md#before-you-start), in bo
 
 Search, in this order, and note every hit with its path:
 
-1. A client design in the studio: run `py -3 "${CLAUDE_SKILL_DIR}/scripts/design_studio.py" list` (it reads `~/.claude/howtoai/designs.db`; the server need not run). A `client` design matches when its client is the client the brief or user names, or its project path holds the working project's folder; a slug the user names always matches. Read the match with `design_studio.py show <slug>`. With no database yet, there is no studio design; go on.
-2. A client profile: `design/client-profile.md` in the working project, or a path the user names.
+1. A client design in the studio: run `py -3 "${CLAUDE_SKILL_DIR}/scripts/design_studio.py" list` (it reads `designs.db` in `AGENTS/state/skill-design/`; the server need not run). A `client` design matches when its client is the client the brief or user names, or its project path holds the workspace's folder; a slug the user names always matches. Read the match with `design_studio.py show <slug>`. With no database yet, there is no studio design; go on.
+2. A client profile: `design/client-profile.md` in the workspace, or a path the user names.
 3. The project's own design: CSS custom properties in a theme or token file (`tokens.css`, `theme.css`, `variables.css`, a `:root` block), a Tailwind config with a theme, a design-system or brand document (`DESIGN.md`, `brand*.md`, a style guide PDF), or an existing page the user wants matched.
 4. Brand material in the brief: colors, fonts, a logo, or a link to a style guide or Figma library.
 

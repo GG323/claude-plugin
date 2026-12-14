@@ -35,4 +35,4 @@ Identify the stack (plain HTML, a framework, Tailwind), its tokens, and its comp
 
 ## Log the run
 
-Append one row to [state/design-log.md](../state/design-log.md) (create it from the header there if it is missing): the date from the system clock, `review` and what was reviewed, the output's path, its surface, the reference version it was judged against (or `own style`), the client profile path, the studio design as `studio:<slug> v<N>`, or `none`, and the verdict. When the output already has a row (a template), update that row's verdict and date instead.
+Append one row to `<records>/design-log.md` ([Output](../SKILL.md#output) gives its place, and its columns for a new file): the date from the system clock, `review` and what was reviewed, the output's path, its surface, the reference version it was judged against (or `own style`), the client profile path, the studio design as `studio:<slug> v<N>`, or `none`, and the verdict. When the output already has a row (a template), update that row's verdict and date instead.

@@ -33,7 +33,7 @@ If the brief lacks the reader or the main point, ask once; everything else can b
 2. Fill the starter's sections from the plan, using house classes and tokens. Write page CSS only for what the components cannot do, in tokens (`var(--...)`), never raw colors, fonts, or radii.
    - For a template, put the stamp from [Templates, not runtime](../references/surfaces.md#templates-not-runtime) near its top, with the version and date from `tokens.py show` (or the client profile's path and date).
 3. With "follow theirs" and the client's own token file, map their tokens onto the house component classes in page CSS, or use their components where they exist.
-4. When the page will be published as an artifact, also load the `artifact-design` skill and follow its page contract; the house CSS already satisfies its token and dark-mode rules.
+4. When the page will be published as an artifact, also follow the harness's page-design guidance when it has one (with the claude-artifacts server, its `guide` tool's design topic); the house CSS already satisfies its token and dark-mode rules.
 
 ## Check the page
 
@@ -51,4 +51,4 @@ Save the file where the user asked, or next to the brief's material. Publish it 
 
 ## Log the run
 
-Append one row to [state/design-log.md](../state/design-log.md) (create it from the header there if it is missing): the date from the system clock, the task in a few words, the output's path, its surface, the reference version from `tokens.py show`, the client profile path, the studio design as `studio:<slug> v<N>`, or `none`, and the verdict (`Approve`, or `Block` with the open `HIGH` count). For a rebuilt template, update its existing row instead of adding a second one.
+Append one row to `<records>/design-log.md` ([Output](../SKILL.md#output) gives its place, and its columns for a new file): the date from the system clock, the task in a few words, the output's path, its surface, the reference version from `tokens.py show`, the client profile path, the studio design as `studio:<slug> v<N>`, or `none`, and the verdict (`Approve`, or `Block` with the open `HIGH` count). For a rebuilt template, update its existing row instead of adding a second one.

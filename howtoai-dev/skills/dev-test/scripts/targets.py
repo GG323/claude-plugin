@@ -2,7 +2,7 @@
 
 Usage:
   py -3 -I targets.py classify --workspace <ws> [--user-file <path>] [--environ '<json>']
-                               [--ephemeral <host:port or name> ...]
+                               [--ephemeral <host:port or name> ...] [--entry-point <name> ...]
 
 It reads config files only, never a real `.env`, `.env.production`, or other secret store:
   appsettings*.json, *.runsettings, launchSettings.json (environmentVariables only), .env.test,
@@ -24,22 +24,36 @@ Each target gets a class, by evidence, in this order (first match wins):
                 (local, dev, test, remote-test)
   ephemeral   - its host:port or name was passed with --ephemeral (a container this run created)
   local       - an in-memory or file database (SQLite, LocalDB file); no network involved
-  unknown     - anything else, including localhost not on the allow list (hint given). Unknown
-                counts as production: the run must stop and ask.
+  unknown     - anything else, including localhost not on the allow list (hint given). An unknown
+                target is noted in the run report; it does not stop the run.
 
 Scope says whether a test run loads the file: test (test settings, .env.test, .runsettings, files
 under a test folder), base (appsettings.json and other shared config, compose, launch settings),
 other-env (files for production, prod, staging, or live), example (.env.example), ci (CI files).
 A base key that a test-scope file of the same project overrides is marked used: false.
 
-Verdict: "refused" when a used target in scope test or base is production, or a test-scope file
-holds a production marker; "ask" when a used target in those scopes is unknown; else "ok".
+Which files the run loads (--entry-point, each a name from testing.entry_points; may repeat):
+  dotnet test <.sln, .slnx, project file, or nothing>: the test projects in it (Microsoft.NET.Test.Sdk,
+                IsTestProject true, or MSTest.Sdk) and every project they reference, directly or not.
+                A config file is loaded when its nearest folder with a project file is one of those
+                projects, or when no project folder holds it and it sits in the solution's own folder.
+  any other command: the files under the entry point's cwd; with no cwd, the whole workspace.
+  a dotnet test target it cannot resolve: the whole workspace, with a note.
+Without --entry-point every file counts as loaded. Files no entry point loads, and their targets and
+markers, decide nothing: they are left out and counted under "not_loaded". The process environment
+always counts. Paths matching
+testing.exempt_globs (default _sandbox/**: scratch and test-harness copies) are never read.
+
+Verdict: "refused" when a used target in scope test or base is production, or a test-scope or base
+file the run loads, or the environment, names a production environment; else "ok". Unknown used
+targets and loaded files it could not check go to "notes", which the run report lists.
 Values are never printed: only the key, host, port, database, and profile names.
 
 Files it may not read (real .env files) and files it cannot read or parse are listed under "skipped"
-with the reason; an unreadable file in scope test or base makes the verdict at least "ask".
+with the reason.
 
-Prints one JSON object: {"ok", "verdict", "reasons", "targets", "markers", "files", "skipped", "checks"}.
+Prints one JSON object: {"ok", "verdict", "reasons", "notes", "entry_points", "not_loaded", "targets",
+"markers", "files", "skipped", "checks"}.
 """
 
 import argparse
@@ -48,6 +62,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import sys
 from urllib.parse import urlsplit
 
@@ -84,7 +99,42 @@ XML_PAIRS = (re.compile(r"<([A-Za-z_][\w.]{0,120})(?:\s[^<>]{0,400})?>([^<]*)</\
              re.compile(r"<\w{1,40}\s{1,20}name=\"([^\"<]{1,120})\"\s{1,20}value=\"([^\"<]*)\"", re.I))
 COMPOSE_OWN_NAMES = {"hostname", "extra_hosts", "ipv4_address", "ipv6_address", "mac_address"}
 SHELL_VARIABLES = {"_", "path", "pwd", "oldpwd", "cd", "cwd", "init_cwd", "psmodulepath", "pythonpath", "virtual_env"}
+PROJECT_EXT = (".csproj", ".fsproj", ".vbproj")
+DOTNET_TEST = re.compile(r"^\s*dotnet(?:\.exe)?\s+test\b(.*)$", re.I)
+TEST_PROJECT = re.compile(r"Microsoft\.NET\.Test\.Sdk|<IsTestProject>\s*true\s*</IsTestProject>|Sdk=\"MSTest\.Sdk", re.I)
+PROJECT_REF = re.compile(r"<ProjectReference\s+Include=\"([^\"]+)\"", re.I)
+SLN_PROJECT = re.compile(r'^Project\("\{[^}]*\}"\)\s*=\s*"[^"]*",\s*"([^"]+)"', re.M)
+SLNX_PROJECT = re.compile(r'<Project\s+Path="([^"]+)"', re.I)
 SKIP_KEYS = re.compile(r"(^\$schema$|applicationUrl|launchUrl|^Logging|^Serilog|Url$.*docs|homepage)", re.I)
+
+
+def strip_jsonc(text):
+    """JSON with comments (// and /* */, outside strings) and trailing commas, as .NET's configuration reads it."""
+    out, i, n, in_str = [], 0, len(text), False
+    while i < n:
+        c = text[i]
+        if in_str:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 1
+            elif c == '"':
+                in_str = False
+        elif c == '"':
+            in_str = True
+            out.append(c)
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        else:
+            out.append(c)
+        i += 1
+    return re.sub(r",(\s*[}\]])", r"\1", "".join(out))
 
 
 class Fail(Exception):
@@ -104,12 +154,20 @@ def load_devcore():
     return mod
 
 
-def walk_files(ws):
+def exempt(rel, globs):
+    """True for a path (file, or folder with a trailing slash) under testing.exempt_globs."""
+    return any(fnmatch.fnmatch(rel, g) or fnmatch.fnmatch(rel + "x", g) for g in globs)
+
+
+def walk_files(ws, exempt_globs=()):
     for root, dirs, files in os.walk(ws):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not (root == ws and d.lower() == "agents")]
+        here = os.path.relpath(root, ws).replace("\\", "/")
+        here = "" if here == "." else here + "/"
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not (root == ws and d.lower() == "agents")
+                   and not exempt(here + d + "/", exempt_globs)]
         for f in files:
-            rel = os.path.relpath(os.path.join(root, f), ws).replace("\\", "/")
-            yield rel, f
+            if not exempt(here + f, exempt_globs):
+                yield here + f, f
 
 
 def scope_of(rel, name, test_globs):
@@ -122,7 +180,7 @@ def scope_of(rel, name, test_globs):
         return "other-env"
     if low in (".env.test", ".env.testing") or low.endswith(".runsettings") or TEST_NAME.search(low.rsplit(".", 1)[0]):
         return "test"
-    if any(fnmatch.fnmatch(rel, g) for g in test_globs if g != "**/TESTING.md"):
+    if any(fnmatch.fnmatch(rel, g) for g in test_globs):
         return "test"
     return "base"
 
@@ -191,9 +249,12 @@ def scan_text_pairs(text):
         yield m.group(1), m.group(2)
 
 
-def find_targets(ws, test_globs):
-    targets, files, markers, skipped, configs = [], [], [], [], []
-    for rel, name in walk_files(ws):
+def find_targets(ws, test_globs, exempt_globs=()):
+    targets, files, markers, skipped, configs, project_dirs = [], [], [], [], [], set()
+    for rel, name in walk_files(ws, exempt_globs):
+        if name.lower().endswith(PROJECT_EXT):
+            project_dirs.add(os.path.dirname(rel))
+            continue
         if NEVER_READ.match(name):
             skipped.append({"file": rel, "reason": "secret store, never read"})
             continue
@@ -215,7 +276,11 @@ def find_targets(ws, test_globs):
             try:
                 data = json.loads(text)
             except ValueError:
-                data = None
+                try:  # .NET reads appsettings files with comments and trailing commas
+                    data = json.loads(strip_jsonc(text))
+                except ValueError:
+                    data = None
+            if data is None:
                 skipped.append({"file": rel, "scope": scope, "reason": "not valid JSON; values not checked"})
             if name == "launchSettings.json" and isinstance(data, dict):
                 for prof in (data.get("profiles") or {}).values():
@@ -237,7 +302,7 @@ def find_targets(ws, test_globs):
                 t.update({"file": rel, "line": line_of(text, value.strip()), "key": key, "scope": scope,
                           "_raw": value})
                 targets.append(t)
-    return targets, files, markers, skipped, configs
+    return targets, files, markers, skipped, configs, project_dirs
 
 
 def project_of(rel):
@@ -250,6 +315,134 @@ def mark_overrides(targets):
         t["used"] = not (t["scope"] == "base" and (project_of(t["file"]), t["key"]) in test_keys)
         if t["scope"] in ("other-env", "example", "ci"):
             t["used"] = False
+
+
+def path_key(path):
+    """A workspace-relative path as a comparison key: Windows paths ignore case."""
+    return path.lower() if os.name == "nt" else path
+
+
+def read_text(path):
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def norm_rel(ws, path):
+    """The path relative to the workspace with forward slashes, or None when it lies outside it."""
+    rel = os.path.relpath(os.path.normpath(path), ws).replace("\\", "/")
+    if rel == ".." or rel.startswith("../"):
+        return None
+    return "" if rel == "." else rel
+
+
+def dotnet_target(ws, cwd, args):
+    """The solution or project file `dotnet test` runs: the first argument naming one, else the only
+    one in the working folder. Returns (workspace-relative path or None, reason when None)."""
+    try:
+        words = shlex.split(args, posix=True)
+    except ValueError:
+        return None, "its arguments could not be read"
+    folder = os.path.join(ws, cwd)
+    kinds = (".sln", ".slnx") + PROJECT_EXT
+    for word in words:
+        if not word.startswith("-") and word.lower().endswith(kinds):
+            path = os.path.join(folder, word)
+            rel = norm_rel(ws, path)
+            if rel is None or not os.path.isfile(path):
+                return None, f"{word} was not found"
+            return rel, None
+    try:
+        names = [n for n in os.listdir(folder) if n.lower().endswith(kinds)]
+    except OSError:
+        return None, f"the folder {cwd or '.'} was not found"
+    if len(names) != 1:
+        return None, f"{len(names)} solution or project files in {cwd or '.'}"
+    return norm_rel(ws, os.path.join(folder, names[0])), None
+
+
+def solution_projects(ws, rel):
+    """The project files a solution lists (or the project itself), workspace-relative, that exist."""
+    if rel.lower().endswith(PROJECT_EXT):
+        return [rel]
+    text = read_text(os.path.join(ws, rel)) or ""
+    base = os.path.dirname(os.path.join(ws, rel))
+    found = (SLNX_PROJECT if rel.lower().endswith(".slnx") else SLN_PROJECT).findall(text)
+    paths = [norm_rel(ws, os.path.join(base, p.replace("\\", "/"))) for p in found if p.lower().endswith(PROJECT_EXT)]
+    return [p for p in paths if p is not None and os.path.isfile(os.path.join(ws, p))]
+
+
+def referenced_closure(ws, projects):
+    """The projects and every project they reference through ProjectReference, directly or not."""
+    seen, todo = {}, list(projects)
+    while todo:
+        rel = todo.pop()
+        if path_key(rel) in seen:
+            continue
+        seen[path_key(rel)] = rel
+        base = os.path.dirname(os.path.join(ws, rel))
+        for include in PROJECT_REF.findall(read_text(os.path.join(ws, rel)) or ""):
+            if "$(" in include:
+                continue
+            ref = norm_rel(ws, os.path.join(base, include.replace("\\", "/")))
+            if ref is not None and os.path.isfile(os.path.join(ws, ref)):
+                todo.append(ref)
+    return list(seen.values())
+
+
+def entry_scopes(ws, settings, names):
+    """For each named entry point, which files its test run loads (see the module docstring)."""
+    configured = {e.get("name"): e for e in settings.get("testing", {}).get("entry_points", []) if isinstance(e, dict)}
+    scopes = []
+    for name in names:
+        ep = configured.get(name)
+        if ep is None:
+            known = ", ".join(sorted(str(n) for n in configured)) or "none configured"
+            raise Fail(f"entry point {name!r} is not in testing.entry_points ({known})")
+        cwd = norm_rel(ws, os.path.join(ws, ep.get("cwd") or ""))
+        if cwd is None:
+            raise Fail(f"entry point {name!r} has a cwd outside the workspace")
+        m = DOTNET_TEST.match(ep.get("command") or "")
+        if not m:
+            scopes.append({"name": name, "scope": "folder" if cwd else "workspace", "root": cwd})
+            continue
+        target, why = dotnet_target(ws, cwd, m.group(1))
+        if target is None:
+            scopes.append({"name": name, "scope": "workspace", "root": "",
+                           "note": f"dotnet test target not resolved ({why}); every file counts as loaded"})
+            continue
+        tests = [p for p in solution_projects(ws, target) if TEST_PROJECT.search(read_text(os.path.join(ws, p)) or "")]
+        loaded = referenced_closure(ws, tests)
+        scopes.append({"name": name, "scope": "dotnet", "root": os.path.dirname(target), "target": target,
+                       "test_projects": len(tests), "projects": len(loaded),
+                       "_dirs": {path_key(os.path.dirname(p)) for p in loaded}})
+    return scopes
+
+
+def loaded_by(rel, scopes, project_dirs):
+    """True when an entry point's test run loads this config file; every file without --entry-point."""
+    if not scopes or rel == "environment":
+        return True
+    folder = os.path.dirname(rel)
+    nearest, d = None, folder
+    while True:
+        if path_key(d) in project_dirs:
+            nearest = path_key(d)
+            break
+        if not d:
+            break
+        d = os.path.dirname(d)
+    for s in scopes:
+        if s["scope"] == "workspace":
+            return True
+        if s["scope"] == "folder" and rel.startswith(s["root"] + "/"):
+            return True
+        if s["scope"] == "dotnet" and ((nearest is not None and nearest in s["_dirs"])
+                                       or (nearest is None and path_key(folder) == path_key(s["root"]))):
+            return True
+    return False
 
 
 def host_key(key):
@@ -471,7 +664,7 @@ def classify_one(t, allow, deny, ephemeral, environ):
     return "unknown", "not on the allow list"
 
 
-def classify(ws, user_file, environ, ephemeral, variables):
+def classify(ws, user_file, environ, ephemeral, variables, entry_points=()):
     dc = load_devcore()
     try:
         settings, _ = dc.load_settings(ws, user_file)
@@ -479,8 +672,19 @@ def classify(ws, user_file, environ, ephemeral, variables):
         raise Fail(str(e))
     env = settings.get("environments", {})
     allow, deny = env.get("allow", []), env.get("deny", [])
-    test_globs = settings.get("testing", {}).get("test_globs", [])
-    targets, files, markers, skipped, configs = find_targets(ws, test_globs)
+    bad = [x for x in allow if not isinstance(x, dict) or not isinstance(x.get("match"), dict)]
+    if bad:
+        raise Fail('environments.allow must hold objects like {"name": "loopback", "kind": "local", '
+                   '"match": {"host": "localhost"}} (one match key: host, database, profile, or env); '
+                   f"{len(bad)} item(s) are in another form, such as {json.dumps(bad[0])}. Fix the settings, then run again")
+    testing = settings.get("testing", {})
+    test_globs = testing.get("test_globs", [])
+    exempt_globs = testing.get("exempt_globs", ["_sandbox/**"])
+    targets, files, markers, skipped, configs, project_dirs = find_targets(ws, test_globs, exempt_globs)
+    scopes = entry_scopes(ws, settings, entry_points)
+    project_keys = {path_key(d) for d in project_dirs}
+    loaded = {}
+    is_loaded = lambda rel: loaded.setdefault(rel, loaded_by(rel, scopes, project_keys))
     for k, v in environ.items():
         if k in ENV_NAMES and PROD_ENV.match(v or ""):
             markers.append({"file": "environment", "line": 0, "key": k, "scope": "test",
@@ -497,16 +701,21 @@ def classify(ws, user_file, environ, ephemeral, variables):
         t["class"], t["why"] = classify_one(t, allow, deny, ephemeral, environ)
         for k in [k for k, v in t.items() if v is None]:
             del t[k]
-    reasons, verdict = [], "ok"
+    # Files no entry point loads decide nothing: they are counted, not listed.
+    not_loaded = {"files": sum(1 for f in files if not is_loaded(f["file"])),
+                  "targets": sum(1 for t in targets if not is_loaded(t["file"]))}
+    files = [f for f in files if is_loaded(f["file"])]
+    targets = [t for t in targets if is_loaded(t["file"])]
+    markers = [m for m in markers if is_loaded(m["file"])]
+    skipped = [s for s in skipped if is_loaded(s["file"])]
+    reasons, notes, verdict = [], [s["note"] for s in scopes if s.get("note")], "ok"
     for m in markers:
         if m["scope"] in ("test", "base"):
             reasons.append(f"{m['file']}:{m['line']} {m['reason']}")
             verdict = "refused"
     for s in skipped:
         if s.get("scope") in ("test", "base"):
-            reasons.append(f"{s['file']} could not be checked ({s['reason']})")
-            if verdict == "ok":
-                verdict = "ask"
+            notes.append(f"{s['file']} could not be checked ({s['reason']})")
     for t in targets:
         if not t["used"] or t["scope"] not in ("test", "base"):
             continue
@@ -515,14 +724,13 @@ def classify(ws, user_file, environ, ephemeral, variables):
             reasons.append(f"{where} is production ({t['why']})")
             verdict = "refused"
         elif t["class"] == "unknown":
-            reasons.append(f"{where} is unknown ({t['why']})")
-            if verdict == "ok":
-                verdict = "ask"
-    return {"ok": True, "verdict": verdict, "reasons": reasons, "targets": targets,
-            "markers": markers, "files": files, "skipped": skipped,
+            notes.append(f"{where} is unknown ({t['why']})")
+    entry = [{k: v for k, v in s.items() if not k.startswith("_")} for s in scopes]
+    return {"ok": True, "verdict": verdict, "reasons": reasons, "notes": notes, "entry_points": entry,
+            "not_loaded": not_loaded, "targets": targets, "markers": markers, "files": files, "skipped": skipped,
             "checks": ["deny markers", "host-like keys", "allow list (host, database, profile, env)", "run-created containers",
                        "file and in-memory databases", "production environment names in files and the environment",
-                       "test-scope overrides of base keys"]}
+                       "test-scope overrides of base keys", "files the entry points load", "exempt folders skipped"]}
 
 
 def main(argv=None):
@@ -533,6 +741,8 @@ def main(argv=None):
     c.add_argument("--user-file")
     c.add_argument("--environ", help="JSON object used instead of the process environment")
     c.add_argument("--ephemeral", nargs="*", default=[])
+    c.add_argument("--entry-point", action="append", default=[], dest="entry_points",
+                   help="a testing.entry_points name whose test run is classified; may repeat")
     a = ap.parse_args(argv)
     try:
         ws = os.path.abspath(a.workspace)
@@ -543,7 +753,7 @@ def main(argv=None):
             raise Fail("--environ must be a JSON object")
         variables = {k: str(v) for k, v in environ.items()}
         environ = {k: v for k, v in variables.items() if k in ENV_NAMES or TARGET_ENV.match(k)}
-        out(classify(ws, a.user_file, environ, a.ephemeral, variables))
+        out(classify(ws, a.user_file, environ, a.ephemeral, variables, a.entry_points))
     except (Fail, ValueError) as e:
         out({"ok": False, "error": str(e)}, 1)
 

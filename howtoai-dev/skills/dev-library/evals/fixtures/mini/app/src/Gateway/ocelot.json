@@ -1,0 +1,10 @@
+{
+  "Routes": [
+    {
+      "UpstreamPathTemplate": "/api/order/{everything}",
+      "UpstreamHttpMethod": [ "GET", "POST" ],
+      "DownstreamPathTemplate": "/api/order/{everything}",
+      "DownstreamHostAndPorts": [ { "Host": "order-api", "Port": 80 } ]
+    }
+  ]
+}

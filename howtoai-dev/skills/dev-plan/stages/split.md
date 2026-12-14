@@ -2,14 +2,14 @@
 
 ## Is a split needed
 
-Small: never; skip this stage. Medium: only when it does not fit [one session](../references/scope-rubric.md#one-session); otherwise skip. Large: always.
+Light path and Small: never; skip this stage. Medium: only when it clearly does not fit [one session](../references/scope-rubric.md#one-session); otherwise skip. Large: always, except a bug's fix. One bug's fix, at any size, is never split unless the user asks: skip this stage.
 
 ## Propose the split
 
 Goal: standalone work items, each buildable and testable in one agent session.
 
 1. Draft three splits: a default, a coarser, and a finer one. Every item fits [one session](../references/scope-rubric.md#one-session), has its own acceptance criteria and end-to-end check from Verification, prefers a vertical slice over one layer, and names its dependencies, with no cycle. At most ten items; a plan that needs more is two changes, so propose that and ask.
-2. Show the three as short tables (`#`, title, depends on, what proves it works) and ask one question, recommending the default.
+2. Show the three as short tables (`#`, title, depends on, what proves it works) and ask one question, recommending the coarsest split whose items each fit one session.
 3. Every Verification criterion belongs to exactly one work item; note it on the criterion's row or in a list under the table.
 
 ## Write the work items

@@ -25,7 +25,7 @@ new-change  Creates <workspace>/<plan_folder>/<date>-<slug>/state.json and rebui
             An existing folder gets a -2, -3, ... suffix. The date comes from the system clock
             unless --date is given.
 state       Prints a change's state.json. With --patch it applies the patch first:
-              {"stage": "build", "size": "Medium", "title": "...", "plan_item": {"tracker_key": "..."},
+              {"stage": "build", "size": "Medium", "path": "light", "title": "...", "plan_item": {"tracker_key": "..."},
                "append": {"approvals": {...}, "receipts": {...}, "wi": {...}, "declined": {...},
                           "test_runs": {...}, "ephemeral": {...}, "builds": {...}},
                "increment": {"review": 1}}
@@ -35,9 +35,12 @@ state       Prints a change's state.json. With --patch it applies the patch firs
             user prompt, as a sha256 of the normalized text, never the text), the reply must match an
             entry newer than the change's last user approval, or the patch is refused. Without that
             log the approval is recorded with "unverified": true and a warning is printed.
+            "path" is the plan's path, light or full. An approval whose "what" starts with "after build:"
+            is the user's choice of the steps after the build: "after build: none" or a comma list of
+            test, review, and deploy, in that order, with "by": "user".
             A move from tests-first to build is refused when git shows files changed since the
-            tests-first stage outside testing.test_globs, the plan folder, and AGENTS/ (tooling, settings, and run state); without
-            git the move is recorded with "unchecked" and a warning.
+            tests-first stage outside testing.test_globs, testing.exempt_globs, the plan folder, and AGENTS/
+            (tooling, settings, and run state); without git the move is recorded with "unchecked" and a warning.
 index       Rebuilds <workspace>/<plan_folder>/INDEX.md in full from every state.json.
 
 Exit code 0 on success; 1 with {"ok": false, "error": "..."} on any error. Nothing is written
@@ -59,6 +62,8 @@ SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCHEMA_PATH = os.path.join(SKILL_DIR, "assets", "settings.schema.json")
 STAGES = ["plan", "accept", "tests-first", "build", "test", "review", "human-review", "deploy", "done", "dropped"]
 SIZES = ["Small", "Medium", "Large"]
+PATHS = ["light", "full"]
+AFTER_BUILD = ["test", "review", "deploy"]
 LISTS = ["approvals", "receipts", "wi", "declined", "test_runs", "ephemeral", "builds"]
 SECRET_PATTERNS = [r"-----BEGIN [A-Z ]*PRIVATE KEY", r"\bghp_[A-Za-z0-9]{20,}", r"\bgithub_pat_", r"\bxox[abprs]-",
                    r"\bAKIA[0-9A-Z]{16}\b", r"\bsk-[A-Za-z0-9_-]{20,}", r"://[^/\s:@]+:[^/\s@]+@"]
@@ -187,13 +192,13 @@ def agents_dir(ws):
 
 
 def agents_file(ws, *parts):
-    """A file the user reviews, at the AGENTS/ root: settings.json, lessons.md, workbooks/."""
+    """A file the user reviews, at the AGENTS/ root: settings.json, workbooks/."""
     return os.path.join(agents_dir(ws), *parts)
 
 
 def state_dir(ws, *parts):
     """<workspace>/AGENTS/state/<parts>: records the tools write (install.md, deploy-targets.json, deploy approvals,
-    deploy log, cache), left out of Git."""
+    deploy log, cache, dev-learn's lessons.md), left out of Git."""
     return os.path.join(agents_dir(ws), STATE_FOLDER, *parts)
 
 
@@ -301,7 +306,7 @@ def new_change(ws, title, slug, date, now, user_arg=None):
         n += 1
         cid = f"{base}-{n}"
     ts = now_iso(now)
-    state = {"id": cid, "title": title, "created": ts, "updated": ts, "stage": "plan", "size": None,
+    state = {"id": cid, "title": title, "created": ts, "updated": ts, "stage": "plan", "size": None, "path": None,
              "wi": [], "loops": {}, "approvals": [], "receipts": [], "declined": [],
              "test_runs": [], "ephemeral": [], "builds": [],
              "history": [{"at": ts, "stage": "plan"}]}
@@ -389,7 +394,7 @@ def tests_first_changes(state, ws, user_arg):
         return None
     settings, _ = load_settings(ws, user_arg)
     keep = ("AGENTS/", settings["plan_folder"] + "/")
-    globs = settings["testing"]["test_globs"]
+    globs = settings["testing"]["test_globs"] + settings["testing"].get("exempt_globs", ["_sandbox/**"])
     found, parts = [], iter(status.stdout.split("\0"))
     for part in parts:
         if len(part) < 4:
@@ -416,11 +421,26 @@ def check_plan_cover(entry, state):
     return entry
 
 
+def after_build_steps(entry):
+    """The steps an "after build:" approval names, in order; None for any other approval."""
+    what = str(entry.get("what", ""))
+    if not what.startswith("after build:"):
+        return None
+    words = [w.strip() for w in what[len("after build:"):].split(",") if w.strip()]
+    if entry.get("by") != "user":
+        raise Fail('an "after build:" approval is the choice of the user: "by" must be "user"')
+    if words == ["none"]:
+        return []
+    if not words or any(w not in AFTER_BUILD for w in words) or len(set(words)) != len(words) or words != sorted(words, key=AFTER_BUILD.index):
+        raise Fail(f'"after build:" must be followed by none or a comma list of {AFTER_BUILD} in that order, got {what!r}')
+    return words
+
+
 def apply_patch(state, patch, ts, ws=None, warnings=None, user_arg=None):
     warnings = [] if warnings is None else warnings
     if not isinstance(patch, dict):
         raise Fail("--patch must be a JSON object")
-    allowed = {"stage", "size", "title", "plan_item", "append", "increment"}
+    allowed = {"stage", "size", "path", "title", "plan_item", "append", "increment"}
     extra = set(patch) - allowed
     if extra:
         raise Fail(f"unknown patch keys: {sorted(extra)}")
@@ -442,7 +462,7 @@ def apply_patch(state, patch, ts, ws=None, warnings=None, user_arg=None):
                     move["unchecked"] = "no git history to show what changed at stage tests-first"
                     warnings.append("the move to build is unchecked: git cannot show what changed at stage tests-first")
                 elif changed:
-                    raise Fail("files outside testing.test_globs changed at stage tests-first: "
+                    raise Fail("files outside testing.test_globs and testing.exempt_globs changed at stage tests-first: "
                                + "; ".join(changed[:10]) + ". Only tests, test data, and the change folder change "
                                "before the red check; revert them or ask the user")
             state["stage"] = patch["stage"]
@@ -451,6 +471,10 @@ def apply_patch(state, patch, ts, ws=None, warnings=None, user_arg=None):
         if patch["size"] not in SIZES:
             raise Fail(f"size must be one of {SIZES}")
         state["size"] = patch["size"]
+    if "path" in patch:
+        if patch["path"] not in PATHS:
+            raise Fail(f"path must be one of {PATHS}")
+        state["path"] = patch["path"]
     if "title" in patch:
         if not isinstance(patch["title"], str) or not patch["title"].strip():
             raise Fail("title must be a non-empty string")
@@ -463,6 +487,8 @@ def apply_patch(state, patch, ts, ws=None, warnings=None, user_arg=None):
         if secrets_in(item):
             raise Fail(f"append.{key} looks like it holds a secret; state files never store secrets")
         entry = dict(item)
+        if key == "approvals":
+            after_build_steps(entry)
         if key == "approvals" and entry.get("by") == "user":
             entry.pop("at", None)
             entry = check_user_approval(entry, state, ws)

@@ -1,13 +1,14 @@
 # Route: build
 
-Done: one work item's product code passes the gate and its tests, every hunk is traced, `build-<n>.md` is written and checked, and the build is recorded with the stage at `test` (or `build` while work items remain). Entered from [SKILL.md](../SKILL.md#routes) at stage `build`, after a red check.
+Done: one work item's product code passes the gate (and its tests, when they were written first), every hunk is traced, `build-<n>.md` is written and checked, and the build is recorded; after the last work item, the user's choice of test, review, and deploy is recorded with the stage at the first step picked, or `done`. Entered from [SKILL.md](../SKILL.md#routes) at stage `build`, right after the plan's approval or, when the user chose tests first, after a red check.
 
 ## Start the build
 
 1. **The work item:** the one the user names, else the lowest-numbered item in `wi` with no `passed` entry in `builds` whose `depends_on` items all have one. A change with no work items builds as `whole`: `--wi whole` for `BUILD`, and `"wi": null` in state.
 2. **The build number** `<n>` is one more than the highest `n` in `builds`, stopped builds included.
-3. **Inputs:** `wi/<wi>.md`, the test map (`test-map-<wi>.md`, else `test-map.md`), the red-check report it names, and the parts of `plan.md` the work item points to. Number the acceptance criteria `AC1`, `AC2`, ... in listed order; test-map rows are `T<#>` and characterization rows `C<#>`. These are the only IDs a hunk can trace to; a `whole` build traces to `T` and `C` rows only.
-4. Tell the user: "Building WI <wi>: <title> (build <n>)".
+3. **Inputs:** `wi/<wi>.md`, the test map (`test-map-<wi>.md`, else `test-map.md`) and the red-check report it names when the tests were written first, and the parts of `plan.md` the work item points to. Number the acceptance criteria `AC1`, `AC2`, ... in listed order; test-map rows are `T<#>` and characterization rows `C<#>`; with no test map, the rows of `plan.md`'s Verification table are `V1`, `V2`, ... in listed order. These are the only IDs a hunk can trace to; a `whole` build traces to `T` and `C` rows, or `V` rows when there is no test map.
+4. **Library**, when the change folder has `library-picked.md`: read it. Before you change a method, table row, setting, or workflow element, run `dev-library`'s `usages` on its name (or `check` for a table, job, process, or setting) and look at every place it lists: a caller or a second copy (another BPMN file, a sibling script, a duplicate handler) the change must also reach goes into this build, traced to its criterion; one it must not reach is left as it is, with the reason in the build record.
+5. Tell the user: "Building WI <wi>: <title> (build <n>)".
 
 ## Consult the workbook
 
@@ -22,7 +23,7 @@ Skip this section when `build.gate` is not empty.
 
 1. Find the gate commands from files only: the lint, format-check, and build or type-check steps of the CI files (`.github/workflows/`, `azure-pipelines.yml`, `.gitlab-ci.yml`), `Makefile` targets, and `lint` or `typecheck` package scripts. For a step CI lacks, take the check-mode command from the resolved Commands statements (for example `dotnet format --verify-no-changes`, `dotnet.commands.002`), pointed at the project the CI and tests use. For a compiled language, the build is the type-check. Never take a command that changes files.
 2. Ask one question, "Save these as the build gate?", listing in run order "From `<file>`: `<command>`" or "From workbook `<statement ID>`: `<command>`" as the recommendation. The work item's tests are not in it; they run through `dev-test`.
-3. After a yes, preview `DEVCORE setup --workspace "<workspace>" --values-file "<file>"`, with the JSON written to a temporary file outside the workspace with the Write tool (production markers in a command's text make `dev-safe-target` deny it), for example `{"build": {"gate": [{"name": "format", "command": "<command>", "source": "<.github/workflows/ci.yml: lint, or a statement ID>"}]}}` (`"cwd"`, relative to the workspace, only for a subfolder), and `--write` it after the user approves the preview. Record: `DEVCORE state "<change folder>" --patch '{"append": {"approvals": {"what": "build gate", "by": "user", "reply": "<the user's reply, word for word>"}}}'`.
+3. After a yes, preview `DEVCORE setup --workspace "<workspace>" --values-file "<file>"`, with the JSON in a temporary file as `dev-core`'s Setup step 3 says, for example `{"build": {"gate": [{"name": "format", "command": "<command>", "source": "<.github/workflows/ci.yml: lint, or a statement ID>"}]}}` (`"cwd"`, relative to the workspace, only for a subfolder), and `--write` it after the user approves the preview; with a team `AGENTS/settings.template.json`, preview and make the same edit there, as `dev-core`'s Setup route step 3 says. Record: `DEVCORE state "<change folder>" --patch '{"append": {"approvals": {"what": "build gate", "by": "user", "reply": "<the user's reply, word for word>"}}}'`.
 
 ## Snapshot and baseline
 
@@ -51,15 +52,24 @@ Before changing an existing function, method, type, route, schema, or other cont
 ## Run the gate
 
 1. Every gate command, in order: `BUILD gate "<change folder>" --n <n> --label after --name <name> --command "<command>"`.
-2. Then the work item's tests through `dev-test`'s Run route as a progress run; the stage stays `build`. Run them no other way, and never before that route's target check has a clear verdict (`ok`, or an answer that covers this entry point).
-3. On a failure, fix only your own hunks (or add the missing ones the work item needs, with trace rows), then rerun the whole gate and the tests. Count each round: `DEVCORE state "<change folder>" --patch '{"increment": {"build-<n>-fix": 1}}'`.
-4. At `build.max_fix_rounds` without a green gate, stop: write the record with Result `stopped`, record the build as `stopped`, keep the stage `build`, and report what still fails and why, for the user to decide whether the plan, the test, or the design changes. Skip the rest of this section and [Record and hand on](#record-and-hand-on).
+2. When the change chose tests first (its stage history holds `tests-first`), then the work item's tests through `dev-test`'s Run route as a progress run; the stage stays `build`. Run them no other way, and never before that route's target check has a clear verdict (`ok`, or an answer that covers this entry point). Otherwise run no tests here: they run only if the user picks test in [After the build](#after-the-build); write "tests not run in the build: the user is asked after the build" under Skipped or unchecked.
+3. On a failure, fix only your own hunks (or add the missing ones the work item needs, with trace rows), then rerun the whole gate (and the tests, when step 2 ran them). Count each round: `DEVCORE state "<change folder>" --patch '{"increment": {"build-<n>-fix": 1}}'`.
+4. At `build.max_fix_rounds` without a green gate, stop: write the record with Result `stopped`, record the build as `stopped`, keep the stage `build`, and report what still fails and why, for the user to decide whether the plan, the test, or the design changes. Skip the rest of this section, [Record and hand on](#record-and-hand-on), and [After the build](#after-the-build).
 
 ## Record and hand on
 
 1. When the build changed a version that a code project's files state (`TargetFramework`, a `FROM` tag, `required_version`), run `dev-workbook`'s Record a version route for that code project now, with the user's yes, before you write the build record. A recording the user declines goes under Skipped or unchecked.
 2. Write `<change folder>/build-<n>.md` from `dev-core`'s [build template](../../dev-core/assets/templates/build.md) with the file tools (see `dev-core`'s [Plan folder contract](../../dev-core/SKILL.md#plan-folder-contract)): every section, the date and time from the system clock, the Gate table from the `BUILD gate` results and the test-run report, and the fix rounds used.
 3. **Skipped or unchecked**, the footer `dev-review` reads: what was left out on purpose, what could not be checked, and any risk the reviewer must know. At least one line; never "none" when something was left out.
-4. `BUILD check "<change folder>" --n <n>`. Fix every error and run it again (after a code change, the gate and tests again too); report its warnings.
-5. Record: `DEVCORE state "<change folder>" --patch '{"stage": "test", "append": {"builds": {"n": <n>, "wi": <wi or null>, "route": "build", "result": "passed", "hunks": <hunks>, "fix_rounds": <rounds>, "report": "build-<n>.md"}}}'`. While other work items are unbuilt, keep the stage `build` and say which is next.
-6. Close with the short report, then go on with the next step (the next work item, or `dev-test`'s Run route for the whole suite) in the same turn, unless a blocking question is open or the user said to stop after the build. Never ask whether to.
+4. `BUILD check "<change folder>" --n <n>`. Fix every error and run it again (after a code change, the gate, and the tests when step 2 of [Run the gate](#run-the-gate) ran them, again too); report its warnings.
+5. Record: `DEVCORE state "<change folder>" --patch '{"append": {"builds": {"n": <n>, "wi": <wi or null>, "route": "build", "result": "passed", "hunks": <hunks>, "fix_rounds": <rounds>, "report": "build-<n>.md"}}}'`; the stage stays `build`.
+6. Close with the short report. While other work items are unbuilt, say which is next and go on with it in the same turn from [Start the build](#start-the-build) (through `dev-test`'s Write route first when the change chose tests first), unless a blocking question is open or the user said to stop after the build; skip [After the build](#after-the-build). Never ask whether to.
+
+## After the build
+
+Once no work item is left unbuilt.
+
+1. When `DEVCORE state` already holds an approval whose `what` starts with `after build:` (an earlier build of this change), use it and ask nothing, unless the user now asks for other steps; then ask again as below.
+2. Otherwise ask one question, worded for the user's level: "The change is built and passed the gate; nothing is committed. What next? Pick any of: **test** (`dev-test` writes the plan's tests, when none were written first, and runs them against safe targets only), **review** (`dev-review`'s cold reviewers check the change), **deploy** (`dev-deploy` to a target you name, each step after your yes), or **none** (the change is done)." Recommend, with a reason each: test when the plan's tests can run here (every target they need is local or on the allow list); review for a full-path plan; deploy only when the request asked for it; none when nothing else fits. Wait for the answer.
+3. Record the answer, quoting it, with the picks in the order test, review, deploy: `DEVCORE state "<change folder>" --patch '{"stage": "<the first step picked: test, review, or deploy; done for none>", "append": {"approvals": {"what": "after build: <test, review, deploy, any of them in that order, or none>", "by": "user", "reply": "<the user's reply, word for word>"}}}'`. With an earlier answer (step 1), set only the stage.
+4. Go on in the same turn with the first step picked: `dev-test` at stage `test`, `dev-review` at `review`, `dev-deploy` at `deploy`. For none, say the change is done and its code is uncommitted in the working tree.

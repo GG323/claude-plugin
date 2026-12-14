@@ -156,10 +156,53 @@ none: no existing function, type, or contract changed
         with open(path, encoding="utf-8") as f:
             state = json.load(f)
         state["test_runs"] = [{"n": 1, "route": "repro", "wi": None, "result": "red", "passed": 0, "failed": 1, "flaky": 0}]
+        state["history"].insert(-1, {"at": state["history"][-1]["at"], "stage": "tests-first"})
         write(path, json.dumps(state))
         code, s = self.b("start", "--wi", "1")
         self.assertEqual(code, 1, s)
         self.assertIn("missing, not red", s["error"])
+
+    def no_tests_first(self):
+        """The change went from accept straight to build: no tests-first stage, no red check, no test map."""
+        path = os.path.join(self.cdir, "state.json")
+        with open(path, encoding="utf-8") as f:
+            state = json.load(f)
+        state["test_runs"] = []
+        write(path, json.dumps(state))
+        os.remove(os.path.join(self.cdir, "test-map.md"))
+
+    def test_a_build_without_tests_first_needs_no_red_check(self):
+        self.no_tests_first()
+        code, s = self.b("start", "--wi", "whole")
+        self.assertEqual(code, 0, s)
+
+    def test_without_tests_first_a_whole_build_traces_to_verification_rows(self):
+        self.no_tests_first()
+        write(os.path.join(self.cdir, "plan.md"), "# Discount: plan\n\n## Verification: success and proof\n\n"
+              "| Criterion | Method | Passing result |\n| --- | --- | --- |\n"
+              "| 10 items get 5% off | unit | 95 for 100 |\n\n## Risks\n\nnone\n")
+        code, s = self.b("start", "--wi", "whole")
+        self.assertEqual(code, 0, s)
+        self.edit_code()
+        self.report("| src/discount.py:2-2 | V1 | L1 | the rule |")
+        self.b("gate", "--label", "after", "--name", "lint", "--command", PASS_CMD)
+        _, c = self.b("check")
+        self.assertTrue(c["passed"], c)
+        self.assertIn("wi-tests", [x["check"] for x in c["skipped"]])
+        self.report("| src/discount.py:2-2 | V2 | L1 | the rule |")
+        _, c = self.b("check")
+        self.assertIn("src/discount.py:2-2: V2 is not in this build's test map, Verification rows, acceptance "
+                      "criteria, or fix-now findings", c["errors"])
+
+    def test_control_after_tests_first_a_missing_red_check_still_stops_the_build(self):
+        self.no_tests_first()
+        path = os.path.join(self.cdir, "state.json")
+        with open(path, encoding="utf-8") as f:
+            state = json.load(f)
+        state["history"].insert(-1, {"at": state["history"][-1]["at"], "stage": "tests-first"})
+        write(path, json.dumps(state))
+        code, s = self.b("start", "--wi", "whole")
+        self.assertEqual(code, 1, s)
 
     def test_snapshot_and_hunks_leave_index_alone(self):
         code, s = self.b("start", "--wi", "1")
@@ -171,7 +214,7 @@ none: no existing function, type, or contract changed
         write(os.path.join(self.ws, ".github", "workflows", "ci.yml"), "name: ci2\n")
         write(os.path.join(self.ws, "obj", "ignored.txt"), "x\n")
         write(os.path.join(self.cdir, "build-1.md"), "# draft\n")
-        write(os.path.join(self.ws, "tests", "TESTING.md"), "# Testing\n\nLatest run: green\n")
+        write(os.path.join(self.ws, "AGENTS", "test", "TESTING.md"), "# Testing\n\nLatest run: green\n")
         before = git(self.ws, "status", "--porcelain")
         code, h = self.b("hunks")
         self.assertEqual(code, 0, h)
@@ -183,6 +226,24 @@ none: no existing function, type, or contract changed
         code, again = self.b("start", "--wi", "1")
         self.assertEqual(code, 1)
         self.assertIn("already has a snapshot", again["error"])
+
+    def test_exempt_folders_are_neither_searched_nor_snapshotted(self):
+        # a scratch file and a leftover repository copy under _sandbox/ (testing.exempt_globs default)
+        write(os.path.join(self.ws, "_sandbox", "notes.txt"), "scratch\n")
+        copy = os.path.join(self.ws, "_sandbox", "run1", "code", "Repo")
+        write(os.path.join(copy, "a.py"), "A = 1\n")
+        git(copy, "init", "-q")
+        objects = os.path.join(copy, ".git", "objects")
+        before = sorted(os.listdir(objects))
+        code, s = self.b("start", "--wi", "1")
+        self.assertEqual(code, 0, s)
+        self.edit_code()
+        write(os.path.join(self.ws, "_sandbox", "notes.txt"), "scratch 2\n")
+        write(os.path.join(copy, "a.py"), "A = 2\n")
+        code, h = self.b("hunks")
+        self.assertEqual(code, 0, h)
+        self.assertEqual([x["id"] for x in h["hunks"]], ["src/discount.py:2-2"])
+        self.assertEqual(sorted(os.listdir(objects)), before)  # git add never ran in the copy
 
     def test_deleted_file_hunk(self):
         self.b("start", "--wi", "1")
@@ -300,7 +361,8 @@ none: no existing function, type, or contract changed
         self.report("| src/discount.py:2-2 | R1-C1 | L1 | fix |\n| tests/t.py:2-2 | R1-02 | L1 | x |")
         self.b("gate", "--label", "after", "--name", "lint", "--command", PASS_CMD)
         _, c = self.b("check")
-        self.assertEqual(c["errors"], ["tests/t.py:2-2: R1-02 is not in this build's test map, acceptance criteria, or fix-now findings"])
+        self.assertEqual(c["errors"], ["tests/t.py:2-2: R1-02 is not in this build's test map, Verification rows, "
+                                       "acceptance criteria, or fix-now findings"])
         self.assertEqual([x["check"] for x in c["skipped"]], ["wi-tests"])
         self.assertNotIn("wi-tests", c["checks_run"])
 

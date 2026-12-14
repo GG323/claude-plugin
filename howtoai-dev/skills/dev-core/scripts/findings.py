@@ -49,6 +49,14 @@ Commands (each prints one JSON object; "ok": false carries the error):
       Report the findings in the Findings and Outside this change sections whose Resolution
       (plan) or Your choice (code) is still open.
 
+  resolve <review file> (--id ID --value TEXT | --from FILE.json)
+      Fill the Resolution (plan) or Your choice (code) cell of the named findings in the
+      Findings and Outside this change sections, so no inline script edits the table.
+      --from takes a JSON object {"F1": "fixed: ...", ...}. Each value must start with an
+      allowed word (fixed:, decided:, asked:, declined:, outside: for plans; fix now, later,
+      decline for code). A "|" in a value is escaped. Prints the IDs set, the IDs not found,
+      and then what check reports.
+
   stop <change folder> [--prefix plan-review] [--clean-rounds 2] [--max-rounds 5]
       Read the Result line of every <prefix>-<n>.md and decide: "clean" when the last
       --clean-rounds rounds were clean in a row, "cap" at --max-rounds, else "continue".
@@ -646,6 +654,51 @@ def check(path):
             "invalid": bad, "allowed": list(PLAN_RESOLUTIONS + CODE_CHOICES)}
 
 
+def _cells(line):
+    """The cells of a Markdown table row, splitting on pipes that are not escaped."""
+    body = line.strip()[1:-1] if line.strip().endswith("|") else line.strip()[1:]
+    return [c.strip() for c in re.split(r"(?<!\\)\|", body)]
+
+
+def resolve(path, values):
+    if not os.path.exists(path):
+        raise Fail(f"no review at {path}")
+    if not values:
+        raise Fail("give --id and --value, or --from FILE.json")
+    for fid, v in values.items():
+        v = str(v).strip()
+        if not v.lower().startswith(PLAN_RESOLUTIONS + CODE_CHOICES):
+            raise Fail(f"{fid}: {v[:40]!r} does not start with one of {', '.join(PLAN_RESOLUTIONS + CODE_CHOICES)}")
+    lines = open(path, encoding="utf-8").read().split("\n")
+    section, col_ix, done = None, None, set()
+    for i, line in enumerate(lines):
+        if line.startswith("## "):
+            section = line[3:].strip()
+            col_ix = None
+            continue
+        if section not in ("Findings", "Findings by area", "Outside this change") or not line.strip().startswith("|"):
+            if not line.strip().startswith("|"):
+                col_ix = None if not line.strip() else col_ix
+            continue
+        cells = _cells(line)
+        low = [c.lower() for c in cells]
+        if "id" in low and ("resolution" in low or "your choice" in low):
+            col_ix = (low.index("resolution") if "resolution" in low else low.index("your choice"), low.index("id"))
+            continue
+        if col_ix is None or set(line.replace("|", "").strip()) <= set("-: "):
+            continue
+        fid = cells[col_ix[1]] if col_ix[1] < len(cells) else ""
+        if fid in values and col_ix[0] < len(cells):
+            cells[col_ix[0]] = cell(str(values[fid]))
+            lines[i] = "| " + " | ".join(cells) + " |"
+            done.add(fid)
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("\n".join(lines))
+    out = check(path)
+    return {"ok": not (set(values) - done), "set": sorted(done), "not_found": sorted(set(values) - done),
+            "open": out["open"], "invalid": out["invalid"]}
+
+
 def stop(folder, prefix, clean_rounds, max_rounds):
     if not os.path.isdir(folder):
         raise Fail(f"no change folder at {folder}")
@@ -699,6 +752,11 @@ def main(argv=None):
     t.add_argument("--force", action="store_true")
     k = sub.add_parser("check")
     k.add_argument("review")
+    v = sub.add_parser("resolve")
+    v.add_argument("review")
+    v.add_argument("--id")
+    v.add_argument("--value")
+    v.add_argument("--from", dest="from_file")
     s = sub.add_parser("stop")
     s.add_argument("folder")
     s.add_argument("--prefix", default="plan-review")
@@ -712,6 +770,11 @@ def main(argv=None):
             out = tally(a.raw, a)
         elif a.cmd == "check":
             out = check(a.review)
+        elif a.cmd == "resolve":
+            vals = json.load(open(a.from_file, encoding="utf-8")) if a.from_file else {}
+            if a.id:
+                vals[a.id] = a.value or ""
+            out = resolve(a.review, vals)
         else:
             out = stop(a.folder, a.prefix, a.clean_rounds, a.max_rounds)
     except Fail as e:

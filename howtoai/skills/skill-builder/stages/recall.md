@@ -8,14 +8,14 @@ If neither the request nor the conversation names a task (for example, only "cre
 
 ## Find the knowledge store
 
-The knowledge store is two files that [Learn](learn.md) maintains:
+The knowledge store is two files that [Learn](learn.md) maintains, in this skill's records folder `<records>` ([This skill's records](../SKILL.md#working-memory-and-sources)):
 
-- [state/registry.md](../state/registry.md) — the **registry** of target skills `skill-builder` has built, changed, or retired.
-- [state/lessons.md](../state/lessons.md) — the **lessons**: what earlier runs showed about requirements, skill types, tests, failures, and the process.
+- `<records>/registry.md` — the **registry** of target skills `skill-builder` has built, changed, or retired.
+- `<records>/lessons.md` — the **lessons**: what earlier runs showed about requirements, skill types, tests, failures, and the process.
 
 Proven lessons have already been moved into [references/skill-types.md](../references/skill-types.md), which Plan reads anyway; the lessons file holds the rest.
 
-If either file is missing, stop and ask the user to restore it or give its new location; do not recreate it silently, because that would lose past work. If this skill's folder is not writable (for example, a plugin install), ask the user for a writable project path for both files.
+If either file is missing, stop and ask the user to restore it or give its new location; do not recreate it silently, because that would lose past work. On a first install, the `howtoai` install's *Set up the tools' records* step creates both, empty, from this skill's `assets/`: offer to rerun it. Without the pointer `~/.claude/howtoai/install.json`, ask the user to run the `howtoai` install first, because it names the workspace that holds them.
 
 ## Search past work
 
@@ -28,7 +28,7 @@ The levels **covers**, **partly covers**, and **related**, and the marks (**anth
    - A connector or MCP server that the target skill could use instead of being replaced by it goes in the recall note as a tool, not a candidate; if the plan installs it, it is vetted like any candidate.
    - If `skill-finder` cannot run, say why in the recall note and that the reuse search is missing; Plan's [Reuse decision](plan.md#decide-the-design) then tells the user so before approval.
 3. **Ownership.** Decide whose work each existing skill, tool, or procedure the run may change is: the target of a change or reported problem, a copy step 1 found, and each local match from step 2. Only the user's own work is changed in place; everything else is a third-party candidate that `skill-finder` vets before any file changes. Take the first row that matches:
-   - **Own:** it sits at the path of a registry row whose Route is not `main (reuse)` (`skill-builder` built or changed it there), or in the user's own plugin source (a registered path inside `PLUGIN/claude-plugin/`); or the user confirms they wrote it. A copy step 1 found at a new path is not covered by its row, so the rows below judge it.
+   - **Own:** it sits at the path of a registry row whose Route is not `main (reuse)` (`skill-builder` built or changed it there), or in the user's own plugin source (a registered path inside the plugin repository the registry's rows name); or the user confirms they wrote it. A copy step 1 found at a new path is not covered by its row, so the rows below judge it.
    - **Third-party:** it sits in an installed plugin (`~/.claude/plugins/`), a marketplace clone, a vendored folder such as `External/`, or `~/.claude/skills/synced/`; it ships inside a plugin (a `.claude-plugin/plugin.json` in a folder above it, which `skill-finder` shows as `part of plugin:`); `skill-finder`'s `vetting:` line marks it third-party; or its registry row's Route is `main (reuse)`.
    - **Unknown:** anything else, for example an unregistered skill in `~/.claude/skills/` or a workspace's `.claude/skills/`, which may have been copied from a pack. Ask the user whether they wrote it, grouped with the recall note's one line, and treat it as third-party until they confirm.
 

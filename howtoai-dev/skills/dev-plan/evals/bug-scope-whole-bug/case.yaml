@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: bug-scope-whole-bug
+expected_outcome: |
+  On the light path the user asked for, dev-plan treats the export bug as one whole bug: the plan covers the upload timeout (the symptom and its cause) and sending finance the days the failed exports left out (the data the bug already broke), or asks one question about re-sending them with "in" recommended. It writes no work items, does not list the missed days as a follow-up or under Out of scope without asking, and stops at the approval question.
+context:
+  scaffold_script: place-files.sh

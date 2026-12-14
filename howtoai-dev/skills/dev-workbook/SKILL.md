@@ -9,7 +9,7 @@ allowed-tools: Bash(py -3 -I -B "${CLAUDE_SKILL_DIR}/scripts/workbook.py" open) 
 
 ## Goal
 
-Give every agent that works on, cites, or judges a technology the exact workbook statements that apply, with their IDs, and keep the workbooks right. Workbooks hold technology facts only, never process: when, in what order, or with whose approval something happens belongs to the stage skills, and `dev-learn` changes those. They store no secrets. This skill does not check by itself that a statement is still true or that a code project changed version. The stage skills consult it at each technology-touching step, and the goldfish agents preload it.
+Give every agent that works on, cites, or judges a technology the exact workbook statements that apply, with their IDs, and keep the workbooks right. Workbooks hold technology facts only ([What does not belong](references/format.md#what-does-not-belong)). They store no secrets. This skill does not check by itself that a statement is still true or that a code project changed version. The stage skills consult it at each technology-touching step, and the goldfish agents preload it.
 
 ## This workspace's rules
 
@@ -35,10 +35,13 @@ A dev stage, or a request to change or check a workbook, takes a route. A review
 | [Record a version](routes/record-version.md) | A code project's version is not recorded | A Codebase versions line, written only after approval |
 | [Audit](routes/audit.md) | The user or an audit asks for a check | A list in chat by kind of problem, "none found" for an empty one |
 
-A write ends with a one-line report of what changed. Loading writes only the generated search and sources files in `<workspace>/AGENTS/state/cache/`. The format, layers, IDs, and tags are in [references/format.md](references/format.md). Project workbooks are in `<workspace>/AGENTS/workbooks/`, the user's in `~/.claude/howtoai/workbooks/`.
+A write ends with a one-line report of what changed. Loading writes only the generated search and sources files in `<workspace>/AGENTS/state/cache/`. The format, layers, IDs, and tags are in [references/format.md](references/format.md). The general workbooks this skill ships: [csharp](workbooks/csharp.md), [docker](workbooks/docker.md), [dotnet](workbooks/dotnet.md), [python](workbooks/python.md), [terraform](workbooks/terraform.md). Project workbooks are in `<workspace>/AGENTS/workbooks/`, the user's in `~/.claude/howtoai/workbooks/`.
 
 ## Verify the output
 
 - `WORKBOOK validate <file>` returns `"ok": true` for every workbook written, and a search finds a statement just added.
 - After a change to the script, run `evals/test_workbook.py`.
-- Send requested changes or reported problems with this skill to the `skill-builder` skill (`/skill-builder` in Claude Code), not by file path. If `skill-builder` is unavailable, agree the change with the user first, keep it as small as the problem needs, and check the skill afterwards.
+
+## Feedback
+
+Send requested changes or reported problems with this skill to the `skill-builder` skill (`/skill-builder` in Claude Code), not by file path. If `skill-builder` is unavailable, agree the change with the user first, keep it as small as the problem needs, and check the skill afterwards.

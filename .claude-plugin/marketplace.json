@@ -13,14 +13,14 @@
     {
       "name": "howtoai",
       "source": "./howtoai",
-      "version": "0.8.2",
-      "description": "HowToAI skills: skill-builder, skill-finder, skill-audit, skill-design, brain-dump, grilling, and handover"
+      "version": "1.0.0",
+      "description": "HowToAI skills: skill-builder (create, change, or repair a skill, tool, or automated procedure), skill-finder (find existing skills, plugins, and tools across approved marketplaces), skill-audit (audit the Claude environment and its workspaces), skill-design (build and review HTML pages in the HowToAI house design), brain-dump (sort a brain dump into the right project's plan doc), grilling (the shared method for asking the user the decisions a task needs), and handover (move the work to a new session, with the context the user chooses)"
     },
     {
       "name": "howtoai-dev",
       "source": "./howtoai-dev",
-      "version": "0.13.3",
-      "description": "HowToAI software-development process (plan, tests first, build, test, review, deploy, learn); 0.10.0 adds INSTALL.md (dev mode or plugin mode, per-user and per-project choices including an Azure DevOps tracker and the plan format) and holds dev-plan (the entry point), dev-test (tests first, safe test runs, TESTING.md), dev-build (smallest traced change behind a lint, format, type-check, and test gate), dev-review (goldfish code review and human review), dev-learn (root cause per finding, lessons log, approved fixes routed lowest level first), dev-deploy (deploys to any named target with its own tools, set up on first use, one approval per production step), with the dev-test-first and dev-safe-target hooks, dev-core, dev-workbook with C#, .NET, Docker, and Terraform workbooks, the plan-review and code-review goldfish (searching wide, with a compliance goldfish for the workbooks and instruction files), scorer, and verifier agents"
+      "version": "1.0.0",
+      "description": "HowToAI software-development process: plan (light or full), build, then test, review, human review, and deploy only when the user picks them (tests first when chosen at approval), and learn, with per-technology workbooks. INSTALL.md sets it up per user and workspace (dev mode or plugin mode, tracker, plan format, test targets, workbooks, deploy). Skills: dev-plan (the entry point: light or full path, sizes, asks, plans, goldfish review loop on the full path, approval), dev-test (tests first or after the build, safe test runs), dev-build (smallest traced change behind a lint, format, type-check, and test gate), dev-review (goldfish code review and human review), dev-learn (root cause and lowest-level fixes), dev-deploy (any named target, one approval per production step), dev-workbook (C#, .NET, Docker, Terraform, Python), dev-library (a local index of docs and code with typed links and hybrid search), and dev-core; twelve goldfish reviewer agents; the dev-test-first and dev-safe-target hooks."
     },
     {
       "name": "input-router",

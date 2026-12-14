@@ -1,4 +1,4 @@
-# Testing: {directory}
+# Testing: {name}
 
 ## Contents
 
@@ -6,6 +6,7 @@
 - [Environments and data](#environments-and-data)
 - [Fixtures](#fixtures)
 - [Conventions](#conventions)
+- [Scripts and files](#scripts-and-files)
 - [Latest run](#latest-run)
 
 ## How to run
@@ -23,6 +24,10 @@
 ## Conventions
 
 {Naming, layout, and anything specific to these tests.}
+
+## Scripts and files
+
+{Helper files next to this TESTING.md in AGENTS/test and what each is for, and the deploy scripts in AGENTS/deploy these tests use to build, start, stop, or seed the app (linked, never copied); "none".}
 
 ## Latest run
 

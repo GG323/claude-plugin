@@ -2,8 +2,9 @@
 
 Checks a workspace's AGENTS.md against the Markdown conventions in this
 skill's references/markdown-conventions.md, against the installed skills and agents, and against the
-workspace's top-level folders and files, and prints the result as JSON.
-Writes nothing.
+workspace's top-level folders and files, checks that AGENTS/.gitignore
+leaves out what the storage conventions keep private (K3), and prints the
+result as JSON. Writes nothing.
 
 Usage:
   py -3 check_agents.py --workspace <folder with AGENTS.md>
@@ -15,6 +16,7 @@ import concurrent.futures
 import json
 import os
 import re
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -248,15 +250,48 @@ class Check:
             self.find("W7", listed[name], "In the layout but not on disk: `%s`." % name, "Workspace layout")
         return entries
 
+    def gitignore(self):
+        """K3: Git leaves out AGENTS/state/, and AGENTS/settings.json when a template is
+        shared. Git itself decides (git check-ignore --no-index), so every pattern and a
+        rule in a repository above AGENTS/ count. Returns True when the check ran."""
+        agents = os.path.join(self.workspace, "AGENTS")
+        if not os.path.isdir(agents):
+            self.skipped.append("K3: the workspace has no AGENTS/ folder.")
+            return False
+        need = [("state/", "state/k3-probe.md")]
+        if os.path.isfile(os.path.join(agents, "settings.template.json")):
+            need.append(("settings.json", "settings.json"))
+        missing = []
+        for shown, probe_path in need:
+            try:
+                p = subprocess.run(["git", "-C", agents, "check-ignore", "-q", "--no-index", probe_path],
+                                   capture_output=True, text=True, timeout=30)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                self.skipped.append("K3: Git could not be run (%s)." % type(e).__name__)
+                return False
+            if p.returncode == 128:
+                reason = (p.stderr or "").strip().splitlines()[-1:] or ["no message"]
+                self.skipped.append("K3: Git could not check AGENTS/ (not in a Git repository, or refused): %s" % reason[0])
+                return False
+            if p.returncode not in (0, 1):
+                self.skipped.append("K3: git check-ignore ended with code %d." % p.returncode)
+                return False
+            if p.returncode == 1:
+                missing.append(shown)
+        for shown in missing:
+            self.find("K3", None, "Git does not leave out `AGENTS/%s`; add it to `AGENTS/.gitignore`." % shown)
+        return True
+
     def run(self):
         if not os.path.isfile(self.reference):
             fail("The conventions reference is missing: %s. Restore it from the skill's source." % self.reference)
+        storage_checks = ["K3"] if self.gitignore() else []
         path = os.path.join(self.workspace, "AGENTS.md")
         if not os.path.isfile(path):
             return {"agents_md": None, "reference": self.reference.replace(os.sep, "/"),
                     "installed": dict(installed_skills(self.global_dir), **installed_skills(os.path.join(self.workspace, ".claude"))),
-                    "layout": layout_entries(self.workspace), "findings": [], "checks_run": [],
-                    "skipped_checks": [], "message": "No AGENTS.md in the workspace; offer to create one."}
+                    "layout": layout_entries(self.workspace), "findings": self.findings, "checks_run": storage_checks,
+                    "skipped_checks": self.skipped, "message": "No AGENTS.md in the workspace; offer to create one."}
         d = Doc(path)
         self.conventions(d)
         self.length(d)
@@ -264,6 +299,7 @@ class Check:
         self.links(d, path)
         installed = self.skills_list(d)
         layout = self.layout(d)
+        checks_run = ["W1", "W2", "W3", "W4", "W7"] + storage_checks
         counts = {}
         for f in self.findings:
             counts[f["check"]] = counts.get(f["check"], 0) + 1
@@ -274,7 +310,7 @@ class Check:
             "installed": installed,
             "layout": layout,
             "findings": self.findings,
-            "checks_run": ["W1", "W2", "W3", "W4", "W7"],
+            "checks_run": checks_run,
             "web_links_checked": self.web_checked,
             "skipped_checks": self.skipped,
             "counts": dict(sorted(counts.items())),

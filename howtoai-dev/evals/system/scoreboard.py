@@ -23,7 +23,7 @@ FLOWS = {
     "F10": "Greenfield",
 }
 STAGES = ("setup", "plan", "approval", "tests first", "build", "test", "review", "human review", "learn", "deploy", "outcome")
-STATES = ("pass", "fail", "blocked", "waiting", "not run")
+STATES = ("pass", "fail", "blocked", "waiting", "skipped", "not run")  # skipped: a step the user did not pick
 SEVERITIES = ("Critical", "Major", "Minor", "Note")
 TOTALS = ("questions", "approvals", "agents", "minutes", "lines changed")
 
@@ -33,7 +33,7 @@ def verdict(stages):
     for state in ("fail", "waiting", "blocked"):
         if state in values:
             return state
-    if all(value == "pass" for value in values):
+    if all(value in ("pass", "skipped") for value in values):
         return "pass"
     return "not run" if all(value == "not run" for value in values) else "incomplete"
 

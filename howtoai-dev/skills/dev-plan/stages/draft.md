@@ -14,7 +14,8 @@ Large only; Small and Medium skip to [Fill the plan](#fill-the-plan).
 Goal: a `plan.md` a reviewer and `dev-test` can act on with no other context.
 
 - Fill every section from the scope facts, answers, defaults, and (Large) the chosen design. Keep every section; an empty one gets its stated placeholder ("none", "unchanged").
-- **Small:** Goal, Out of scope, Scope and size, Decisions, Verification, Risks (one line will do), and Assumptions; Architecture, Tools and services, Languages and frameworks, and Design details say "unchanged" and name the touched component. **Medium:** every section in full. **Large:** every section, top-down by layer, with a component diagram when the shape branches or loops.
+- **Small, and every light-path plan:** Goal, Out of scope, Scope and size, Decisions, Verification, Risks (one line will do), and Assumptions; Architecture, Tools and services, Languages and frameworks, and Design details say "unchanged" and name the touched component. **Medium:** every section in full. **Large:** every section, top-down by layer, with a component diagram when the shape branches or loops.
+- **Out of scope:** only items that [In scope or out](../references/scope-rubric.md#in-scope-or-out) puts out, or the user moved out, each with its reason.
 - **Decisions:** one row each, with source, evidence (file and line, doc link, or workbook ID), mark, and "yes, round N" when the user confirmed it or "not yet" for a stated default.
 - **Design details:** the exact files, interfaces and contracts, data changes with migration and rollback, error handling, and what is reused. A data or contract change that cannot be undone has an expand-then-contract order or an explicit "irreversible" note in Risks.
 - Set the status line to "waiting for approval".

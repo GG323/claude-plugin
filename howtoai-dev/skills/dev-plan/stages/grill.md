@@ -5,8 +5,8 @@
 Goal: every crucial decision this change needs is answered by the user or by a stated source, and recorded in `questions.md`.
 
 - Walk [the items](../references/grill-items.md) layer by layer and keep those the change touches.
-- An item is settled, not open, when a scope fact, a MUST or MUST NOT statement, the settings, a lesson, or a convention the code follows everywhere the explorers looked answers it. State it as a default with that source ("Logging: Serilog, as in `src/Api/Program.cs:14`").
-- Ask the crucial open items. Take the rest at their default under **Assumed — tell me if wrong**. A Small change often needs no question.
+- An item is settled, not open, when a scope fact, a MUST or MUST NOT statement, the settings, a lesson, or a convention the code follows everywhere the explorers (or, on the light path, you) looked answers it. State it as a default with that source ("Logging: Serilog, as in `src/Api/Program.cs:14`").
+- Ask the crucial open items. Take the rest at their default under **Assumed — tell me if wrong**. A Small change often needs no question; on the light path ask at most one round, crucial items only.
 - Large: leave the overall architecture to the architect proposals in [draft](draft.md); ask only what the architects need first (a constraint such as "must run on the existing database").
 
 ## Ask top-down

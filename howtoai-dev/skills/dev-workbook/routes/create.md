@@ -4,7 +4,7 @@
 
 For a technology with no workbook, or a version workbook a code project needs (`dotnet@8`): a validated project workbook of current, cited statements, made only after the user's answer. `WORKBOOK` is the command [SKILL.md](../SKILL.md#routes) defines. Open every page you cite, long pages in short ranges, so a summarising read hook does not stand in for the text.
 
-**Version workbook.** Ask one question, with the `grilling` skill's method: "Make a <technology> <version> workbook for <code project>?" State the default: a copy of the general workbook, checked against that version's docs. On a yes:
+**Version workbook.** Ask one question, with the `grilling` skill's method: "Make a <technology> <version> workbook for <code project>?" State the default: a copy of the general workbook, checked against that version's docs. On a no, keep the general workbook and skip the rest of this section. On a yes:
 
 1. Run `WORKBOOK skeleton --tech <name> --version-key <key> --copy-base --title "<Title> <version>" --layer project --out "<workspace>/AGENTS/workbooks/<name>@<key>.md"`. The copy keeps the general workbook's statement IDs.
 2. Check every statement against the official documentation for that version: keep one that holds, with its confirmed part set to `project, <date>`; correct one that differs, keeping its ID; delete one that does not apply, leaving a gap in the numbers; add version-specific ones with `p` numbers.

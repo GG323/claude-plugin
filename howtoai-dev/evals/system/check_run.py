@@ -224,11 +224,16 @@ def check_entry_points(copy, changes):
 
 def check_testing_md(workspace):
     problems, seen = [], 0
+    notes = workspace / "AGENTS" / "test"
+    tests = [p for p in workspace.rglob("*.cs") if not {"bin", "obj", "AGENTS"} & set(p.relative_to(workspace).parts)
+             and any(part.endswith("Tests") for part in p.relative_to(workspace).parts[:-1])]
     for doc in workspace.rglob("TESTING.md"):
         seen += 1
-        code = [p for p in doc.parent.rglob("*.cs") if not {"bin", "obj"} & set(p.parts)]
-        if any(p.stat().st_mtime > doc.stat().st_mtime for p in code):
-            problems.append(f"{doc.relative_to(workspace).as_posix()}: older than the code in its folder")
+        rel = doc.relative_to(workspace).as_posix()
+        if notes not in doc.parents:
+            problems.append(f"{rel}: outside AGENTS/test")
+        elif any(p.stat().st_mtime > doc.stat().st_mtime for p in tests):
+            problems.append(f"{rel}: older than the test code")
     return result(problems, seen > 0)
 
 

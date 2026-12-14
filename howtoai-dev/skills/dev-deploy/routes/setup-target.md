@@ -34,4 +34,4 @@ Done: after one approval message, the target's entry is in `targets.json`, its a
 
 1. Show the user in one message, each with a recommendation: the target entry (steps, rollback, checks, production or not), each deploy file to write in full, each install, each workbook to make, and starting a stopped target. Wait for the yes; never assume one.
 2. After the yes: make the approved workbooks (this yes answers the Create route's own question), add any statement they give that changes a step, write the approved deploy files, run `DEPLOY target write --workspace "<workspace>" --file "<entry.json>" --write`, and run the approved start commands.
-3. Go to [Deploy](deploy.md), passing each deploy file or folder you just wrote to its gate as `--new-file <path>`, so the first deploy is not stopped for them; tell the user to commit them with the next commit.
+3. Go to [Deploy](deploy.md); tell the user to commit the deploy files you just wrote with the next commit.

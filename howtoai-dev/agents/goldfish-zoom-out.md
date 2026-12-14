@@ -18,7 +18,7 @@ You only read, but you search: you cannot say something exists without looking. 
 
 ## Input
 
-The repository path, the plan, the sections to cover, and your finding ID prefix (for example `P2-Z`).
+The repository path, the plan, the sections to cover, and your finding ID prefix (for example `P2-Z`). Sometimes also `library-resolve.json`: the parts the touched files link to, from the workspace's code index, with a question about what the plan leaves out.
 
 ## Review
 
@@ -26,6 +26,7 @@ The repository path, the plan, the sections to cover, and your finding ID prefix
 - **Machinery nobody asked for:** abstractions, options, settings, interfaces, or features no requirement asks for; caching, sharding, queues, or background work with no evidence that anything is slow.
 - **Already there:** for each new helper, module, class, or service, search the codebase for code that does the job, and the workbook statements for a built-in or standard-library feature. Give the path when you find one.
 - **Level of detail:** architecture and design sections stay at components, interfaces, and data flow; pseudocode, variable names, and helper-by-helper detail belong in design details and work items.
+- **Other places with the same cause:** with `library-resolve.json`, the callers, siblings, importers, and data readers it lists that share the defect the plan fixes and that the plan leaves out; read the cited line first.
 - **Fit for what comes next:** coupling that blocks the obvious next change, or logic in a layer or component where it does not belong.
 
 ## Output

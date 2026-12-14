@@ -20,8 +20,9 @@
  },
  "testing": {
   "entry_points": {"type": "array", "default": [], "description": "The project's own test commands, the ones CI runs, in order. Each item: {\"name\", \"command\", optional \"cwd\" relative to the workspace, optional \"results\": a TRX or JUnit XML path or glob}. dev-test finds them on its first run and saves them after the user confirms."},
-  "test_globs": {"type": "array", "default": ["**/tests/**", "**/test/**", "**/*Tests/**", "**/*.Tests/**", "**/*Test.*", "**/*Tests.*", "**/*_test.*", "**/test_*.*", "**/*.test.*", "**/*.spec.*", "**/.env.test", "**/.env.testing", "**/TESTING.md"], "description": "Paths that count as test files for the dev-test-first hook and the Write route; forward slashes, matched against the path relative to the workspace."},
-  "test_first": {"type": "enum", "options": ["block", "warn", "off"], "default": "block", "description": "dev-test-first hook: block non-test edits while a change is at stage tests-first (warn or off softens it); at stage build it only warns when the change has no red test run."},
+  "test_globs": {"type": "array", "default": ["**/tests/**", "**/test/**", "**/*Tests/**", "**/*.Tests/**", "**/*Test.*", "**/*Tests.*", "**/*_test.*", "**/test_*.*", "**/*.test.*", "**/*.spec.*", "**/.env.test", "**/.env.testing"], "description": "Paths that count as test files for the dev-test-first hook and the Write route; forward slashes, matched against the path relative to the workspace."},
+  "exempt_globs": {"type": "array", "default": ["_sandbox/**"], "description": "Paths that are not product code (scratch and test-harness folders): the dev-test-first hook and the move to stage build ignore them, and dev-test's target check and dev-build's snapshot never read them. Forward slashes, matched against the path relative to the workspace."},
+  "test_first": {"type": "enum", "options": ["block", "warn", "off"], "default": "block", "description": "dev-test-first hook: block non-test edits while a change is at stage tests-first, which a change reaches only when the user chose tests first (warn or off softens it); at stage build it only warns when such a change has no red test run."},
   "reruns_per_test": {"type": "integer", "default": 3, "description": "How often the Run route reruns one failed test to tell a flaky test from a real failure."},
   "max_reruns": {"type": "integer", "default": 10, "description": "Cap on reruns in one run, across all tests."},
   "ephemeral": {"type": "enum", "options": ["docker", "none"], "default": "docker", "description": "How the Run route creates a throwaway target when no allowed one fits: a labelled Docker container, or none (stop and ask)."}
@@ -41,7 +42,20 @@
  "deploy": {
   "entry_points": {"type": "array", "default": [], "description": "Existing deploy commands, scripts, or workflow names, in the order they run, each {\"name\", \"command\" or \"workflow\", \"target\", and an optional \"note\", for example that a script the CI calls is missing}."}
  },
+ "pull_request": {
+  "repos": {"type": "array", "default": [], "description": "The PR template of each repository, for dev-deploy's Pull request route. Each item: {\"name\", \"path\" relative to the workspace, \"template\": the template file's path inside the repository, for example \".azuredevops/pull_request_template.md\"}. The route reads the file from the working tree each time; no copy is kept. A repository with no entry gets a plain description."}
+ },
  "workbooks": {
   "technologies": {"type": "array", "default": [], "description": "Languages and tools the project uses, for example [\"csharp\", \"dotnet\", \"docker\", \"terraform\"]; dev-workbook keeps one workbook for each."}
+ },
+ "library": {
+  "repos": {"type": "array", "default": [], "description": "Git repositories dev-library indexes. Each item: {\"name\", \"path\" relative to the workspace, optional \"branch\" (default \"origin/HEAD\", the remote's default branch), optional \"layer\" (the search layer every file of the repository belongs to, for example \"tests\" for a test-automation repository; default: by file path and type)}. Read from git objects at that branch, never checked out."},
+  "docs": {"type": "array", "default": [], "description": "Doc folders outside the repositories. Each item: {\"name\", \"path\" relative to the workspace, optional \"refresh\": {\"skill\": the tool that refreshes the folder, \"stamp\": a file whose change time is the last refresh}}. A folder inside an indexed repository is read from git with it."},
+  "exclude": {"type": "array", "default": ["**/bin/**", "**/obj/**", "**/node_modules/**", "**/dist/**", "**/build/**", "**/.git/**", "**/wwwroot/lib/**", "**/*.min.js", "**/*.Designer.cs", "**/*.designer.cs", "**/*.g.cs", "**/*.generated.*", "**/Migrations/**", "**/*ModelSnapshot.cs", "**/package-lock.json", "**/yarn.lock", "**/*.lock", "**/*.ipynb", "**/.env", "**/.env.*", "**/*.env", "**/env/*.env", "**/*.key", "**/*.pem", "**/*.pfx", "**/*.p12", "**/*.crt", "**/*.cer", "**/secrets/**"], "description": "Paths dev-library never reads: generated code and secret files. Settings files (appsettings, tfvars) are read for key names only. Forward slashes, matched against the path inside its repository or doc folder."},
+  "fetch": {"type": "boolean", "default": true, "description": "Run git fetch in each repository before an index update; it only reads from the remote and updates origin/ branches."},
+  "store": {"type": "string", "default": "AGENTS/state/dev-library", "description": "Folder, relative to the workspace, for the index store and its log; left out of Git."},
+  "library_folder": {"type": "string", "default": "AGENTS/library", "description": "Folder, relative to the workspace, for project knowledge the library keeps in Git: its test questions, and later its summaries."},
+  "refresh_after_days": {"type": "integer", "default": 7, "description": "When a docs folder's refresh stamp is older than this, an index update first offers the refresh skill."},
+  "max_file_kb": {"type": "integer", "default": 512, "description": "Files larger than this are skipped and counted."}
  }
 }

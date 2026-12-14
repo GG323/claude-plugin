@@ -26,7 +26,7 @@ For each finding, walk the [stage table](../../dev-core/references/self-edit.md#
 
 ## Check drift
 
-Compare the built code with the docs the change touches or describes: documentation files in the diff (README, `docs/`, comments that state behaviour), the behaviour `plan.md` states, the commands the workbooks list for this project, and the `TESTING.md` of each touched test folder, through `TESTINGMD check --workspace "<workspace>" --dirs <each test folder the change touched>` rather than by eye (a stale folder is a drift item). Write one Drift bullet per disagreement, quoting both sides with file and line, leaving out any a collected finding already covers; "none found" when they agree. Drift is reported, never fixed here; each item can become a fix-later work item at the user's choice.
+Compare the built code with the docs the change touches or describes: documentation files in the diff (README, `docs/`, comments that state behaviour), the behaviour `plan.md` states, the commands the workbooks list for this project, and the `TESTING.md` notes in `AGENTS/test/` of each touched test folder, through `TESTINGMD check --workspace "<workspace>" --dirs <each test folder the change touched>` rather than by eye (a stale folder is a drift item). Write one Drift bullet per disagreement, quoting both sides with file and line, leaving out any a collected finding already covers; "none found" when they agree. Drift is reported, never fixed here; each item can become a fix-later work item at the user's choice.
 
 ## Propose the fixes
 

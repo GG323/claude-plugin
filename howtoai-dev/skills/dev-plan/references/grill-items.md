@@ -6,8 +6,8 @@ What to ask; `grilling` supplies how. Ask an item only when the change touches i
 
 | Layer | Item: ask when | Safest choice |
 | --- | --- | --- |
-| Architecture | Goal and success: always, unless the request states an observable outcome | the narrowest reading of the request |
-| Architecture | Scope edge: the request could reach a neighbouring feature | leave the neighbour out |
+| Architecture | Goal and success: always, unless the request states an observable outcome | the reading that fixes the whole bug or delivers the whole feature, as [In scope or out](scope-rubric.md#in-scope-or-out) says, and no more |
+| Architecture | Scope edge: the request could reach a neighbouring feature, and [In scope or out](scope-rubric.md#in-scope-or-out) does not settle it | in when it is part of the same bug or feature; otherwise leave the neighbour out |
 | Architecture | Where it lives: a new component, or more than one place could own it | the component that already owns the behaviour |
 | Architecture | Data and contracts: a schema, stored format, public API, or message changes | expand then contract: keep the old shape working |
 | Architecture | Irreversible steps: a step a revert cannot undo | copy first, and a rollback step |
@@ -23,7 +23,7 @@ What to ask; `grilling` supplies how. Ask an item only when the change touches i
 | Details | Error behaviour users see | the pattern the product already uses |
 | Details | Limits and numbers with no source ("5 failed logins in 15 minutes?") | the stricter value, from a workbook or industry source when one exists |
 | Details | Agreed terms: a word means two things in the request and the code | propose one definition |
-| Details | Done for a bug fix: narrow or broad | the narrow fix, the others as follow-ups |
+| Details | Reach of a bug fix: a root cause, broken data, or another path with the same defect that [In scope or out](scope-rubric.md#in-scope-or-out) does not settle | the whole bug; only other problems become follow-ups |
 
 ## Defaults
 

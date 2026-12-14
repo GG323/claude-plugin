@@ -68,7 +68,7 @@ class TestFirstTests(HookBase):
         self.assertEqual(d, "deny")
         self.assertIn("tests-first", reason)
         for ok in ("tests/Api.Tests/AuthTests.cs", "src/Api/AuthTests.cs", "web/login.test.ts",
-                   "AGENTS/plans/2026-11-19-x/test-map.md", "tests/Api.Tests/TESTING.md"):
+                   "AGENTS/plans/2026-11-19-x/test-map.md", "AGENTS/test/unit/TESTING.md"):
             self.assertEqual(self.hook(self.H, "Write", file_path=self.path(ok))[0], None, ok)
 
     def test_ci_denied_in_test_stages_only(self):
@@ -77,19 +77,39 @@ class TestFirstTests(HookBase):
         self.change("build", test_runs=[{"route": "red-check", "result": "red"}])
         self.assertEqual(self.hook(self.H, "Edit", file_path=self.path(".github/workflows/ci.yml"))[0], None)
 
-    def test_build_warns_without_red_run(self):
-        self.change("build")
-        self.assertEqual(self.hook(self.H, "Edit", file_path=self.path("src/Api/Auth.cs"))[0], "warn")
-        self.change("build", test_runs=[{"route": "red-check", "result": "red"}])
+    def test_build_warns_without_red_run_after_tests_first(self):
+        self.change("build", history=[{"stage": "tests-first"}, {"stage": "build"}])
+        d, reason = self.hook(self.H, "Edit", file_path=self.path("src/Api/Auth.cs"))
+        self.assertEqual(d, "warn")
+        self.assertIn("chose tests first", reason)
+        self.change("build", test_runs=[{"route": "red-check", "result": "red"}], history=[{"stage": "tests-first"}, {"stage": "build"}])
         self.assertEqual(self.hook(self.H, "Edit", file_path=self.path("src/Api/Auth.cs"))[0], None)
 
+    def test_build_without_tests_first_is_silent(self):
+        self.change("build", history=[{"stage": "plan"}, {"stage": "accept"}, {"stage": "build"}])
+        self.assertEqual(self.hook(self.H, "Edit", file_path=self.path("src/Api/Auth.cs"))[0], None)
+        self.change("build")
+        self.assertEqual(self.hook(self.H, "Write", file_path=self.path("src/Api/Auth.cs"))[0], None)
+
+    def test_control_ci_still_denied_at_test_without_tests_first(self):
+        self.change("test", history=[{"stage": "accept"}, {"stage": "build"}, {"stage": "test"}])
+        self.assertEqual(self.hook(self.H, "Edit", file_path=self.path(".github/workflows/ci.yml"))[0], "deny")
+
     def test_a_repro_run_is_not_a_red_check(self):
-        self.change("build", test_runs=[{"route": "repro", "result": "red"}])
+        self.change("build", test_runs=[{"route": "repro", "result": "red"}], history=[{"stage": "tests-first"}, {"stage": "build"}])
         self.assertEqual(self.hook(self.H, "Edit", file_path=self.path("src/Api/Auth.cs"))[0], "warn")
 
     def test_control_a_reproduction_test_at_stage_plan_is_not_blocked(self):
         self.change("plan")
         self.assertEqual(self.hook(self.H, "Write", file_path=self.path("tests/Api.Tests/Repro_Discount.cs"))[0], None)
+
+    def test_exempt_globs_allow_scratch_folders_only(self):
+        self.change("tests-first")
+        self.assertEqual(self.hook(self.H, "Edit", file_path=self.path("_sandbox/run/tools/build.py"))[0], None)
+        self.assertEqual(self.hook(self.H, "Edit", file_path=self.path("src/Api/Auth.cs"))[0], "deny")
+        self.settings({"testing": {"exempt_globs": ["scratch/**"]}})
+        self.assertEqual(self.hook(self.H, "Edit", file_path=self.path("scratch/tool.py"))[0], None)
+        self.assertEqual(self.hook(self.H, "Edit", file_path=self.path("_sandbox/run/tools/build.py"))[0], "deny")
 
     def test_warn_and_off_modes(self):
         self.change("tests-first")

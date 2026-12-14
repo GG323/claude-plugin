@@ -16,7 +16,9 @@
 - [Test-first hook](#test-first-hook)
 - [Build gate](#build-gate)
 - [Deploy](#deploy)
+- [Pull request templates](#pull-request-templates)
 - [Workbooks and versions](#workbooks-and-versions)
+- [Library](#library)
 - [Hooks and hook rules](#hooks-and-hook-rules)
 - [Review defaults](#review-defaults)
 - [Add an option no setting covers](#add-an-option-no-setting-covers)
@@ -38,6 +40,7 @@ Every install requirement of `howtoai-dev` has one section here. Each section sa
 | Requirement | Setting | Asked at install | Default |
 | --- | --- | --- | --- |
 | Dev mode | `howtoai` key in the workspace `AGENTS/settings.json` | yes, once per workspace | none: must be set on or off |
+| Rules for agents lines | none; the `dev-library` line (when the library is set up), the `dev-plan` line, and the `dev-workbook` line under `## Rules for agents`, the first section of the workspace `AGENTS.md` after Contents, texts in [AUDIT.md](../AUDIT.md#library-rule-line) | shown in Verify, written after a yes | always written |
 | Tracker | `tracker.kind` and its keys | yes, when a sign is found or the user wants one | `markdown` |
 | Plan format | `plan.publish` | yes | `auto` |
 | Plan folder | `plan_folder` | stated as a default | `AGENTS/plans` |
@@ -47,7 +50,9 @@ Every install requirement of `howtoai-dev` has one section here. Each section sa
 | Test-first hook | `testing.test_first` | stated as a default | `block` |
 | Build gate | `build.gate` | confirmed from CI | none, found on the first build |
 | Deploy | `deploy.entry_points`, `AGENTS/state/deploy-targets.json` | yes: now, later, or never | none |
+| Pull request templates | `pull_request.repos` | no: added through `dev-core`'s Setup route, or in the team's settings template | none, so a plain two-section description |
 | Workbooks | `workbooks.technologies`, workbook files, codebase versions | yes, per technology and version | found in manifests |
+| Library | `library.repos`, `library.docs`, and the other `library` keys | no: set by `dev-library` after the user's yes | none, so no index |
 | Hooks | `hook_rules`; registration of the three hooks | dev mode only | plugin hooks |
 | Review | `review.confidence_threshold`, `review.max_rounds`, `review.clean_rounds_to_stop` | stated as defaults | 80, 5, 2 |
 
@@ -62,7 +67,7 @@ Every install requirement of `howtoai-dev` has one section here. Each section sa
 
 ## Where things are kept
 
-- **Setting:** none; the places are fixed. At the `<workspace>/AGENTS/` root (found in any letter case; `Agents/` counts): `settings.json` (shared by the workspace's tools; this plugin reads and writes only its `"howtoai-dev"` key), `lessons.md`, and `workbooks/`. In `AGENTS/state/`, left out of Git: `install.md`, `deploy-targets.json`, `approvals.json`, `deploy-log.md`, `cache/`, and `replies.jsonl`. The user's defaults are in `~/.claude/howtoai/`.
+- **Setting:** none; the places are fixed. At the `<workspace>/AGENTS/` root (found in any letter case; `Agents/` counts): `settings.json` (shared by the workspace's tools; this plugin reads and writes only its `"howtoai-dev"` key; built per computer from a tracked `settings.template.json` when the workspace shares one, through `howtoai`'s `devmode.py settings`) and `workbooks/`. In `AGENTS/state/`, left out of Git: `install.md`, `deploy-targets.json`, `approvals.json`, `deploy-log.md`, `lessons.md`, `cache/`, `replies.jsonl`, and `dev-library/` (the library index and its log); at the root also `library/` (`dev-library`'s project knowledge). The user's defaults are in `~/.claude/howtoai/`.
 - **Set by:** [INSTALL: Where things are kept](../INSTALL.md#goal), and the move of an older layout's files in [Look up the project](../INSTALL.md#look-up-the-project).
 - **Read by:** one set of helpers per script, `agents_dir()`, `agents_file()` (not needed in `deploy.py`), and `state_dir()`, with `SETTINGS_FILE`, `SETTINGS_KEY`, and `STATE_FOLDER`: [devcore.py](../skills/dev-core/scripts/devcore.py) (also `read_project()` and `is_configured()`, used by both hooks, and `reply_log()`, used by the dev-reply-log hook), [workbook.py](../skills/dev-workbook/scripts/workbook.py), and [deploy.py](../skills/dev-deploy/scripts/deploy.py) (`TARGETS`, `APPROVALS`, `DEPLOY_LOG`). The whole `AGENTS/` folder is tooling: the root-only skips in [build.py](../skills/dev-build/scripts/build.py), [targets.py](../skills/dev-test/scripts/targets.py), [testing_md.py](../skills/dev-test/scripts/testing_md.py), and `deploy.py`, and the `agents/` prefix checks in `devcore.py` and [dev_test_first.py](../hooks/dev_test_first.py).
 - **Signs:** an existing `AGENTS/settings.json` with a `"howtoai-dev"` key; leftovers from an older layout (`.howtoai/`, `AGENTS/howtoai/`, `AGENTS/settings/`), which nothing reads.
@@ -73,8 +78,8 @@ Every install requirement of `howtoai-dev` has one section here. Each section sa
 
 - **Setting:** none; checked on every run by `scripts/install_check.py deps`.
 - **Set by:** [INSTALL: Check dependencies](../INSTALL.md#check-dependencies).
-- **Read by:** each skill's **Before you start** section: [dev-core](../skills/dev-core/SKILL.md#before-you-start), [dev-plan](../skills/dev-plan/SKILL.md#before-you-start), [dev-test](../skills/dev-test/SKILL.md#before-you-start), [dev-build](../skills/dev-build/SKILL.md#before-you-start), [dev-review](../skills/dev-review/SKILL.md#before-you-start), [dev-deploy](../skills/dev-deploy/SKILL.md#before-you-start), [dev-workbook](../skills/dev-workbook/SKILL.md#routes).
-- **Required:** Python 3.10 or later, `git`, and the `howtoai` plugin's `grilling`, `skill-builder`, and `devmode.py` (found through its pointer; INSTALL stops without it), and `skill-audit`, which runs `AUDIT.md`. Per choice: `gh` signed in (GitHub tracker), `az` with the `azure-devops` extension signed in or the Azure DevOps MCP server (Azure DevOps tracker), the Atlassian MCP server (Jira), Docker (throwaway targets and Docker deploys), and `kubectl` (Kubernetes deploys).
+- **Read by:** each skill's **Before you start** section: [dev-core](../skills/dev-core/SKILL.md#before-you-start), [dev-plan](../skills/dev-plan/SKILL.md#before-you-start), [dev-test](../skills/dev-test/SKILL.md#before-you-start), [dev-build](../skills/dev-build/SKILL.md#before-you-start), [dev-review](../skills/dev-review/SKILL.md#before-you-start), [dev-deploy](../skills/dev-deploy/SKILL.md#before-you-start), [dev-workbook](../skills/dev-workbook/SKILL.md#routes), [dev-library](../skills/dev-library/SKILL.md#before-you-start).
+- **Required:** Python 3.10 or later, `git`, and the `howtoai` plugin's `grilling`, `skill-builder`, and `devmode.py` (found through its pointer; INSTALL stops without it), and `skill-audit`, which runs `AUDIT.md`. Per choice: `gh` signed in (GitHub tracker), `az` with the `azure-devops` extension signed in or the Azure DevOps MCP server (Azure DevOps tracker), the Atlassian MCP server (Jira), Docker (throwaway targets and Docker deploys), `kubectl` (Kubernetes deploys), and `uv` (`dev-library` index and search).
 - **Harness:** a shell and Python are required. Subagents run the goldfish reviewers in parallel; without them, [dev-plan's review](../skills/dev-plan/stages/review.md#run-a-round) and [dev-review's passes](../skills/dev-review/routes/review.md#pass-2-quality) stop and say why. The Artifact tool serves `plan.publish` `artifact`. Hooks need Claude Code. Claude Code (CLI and desktop) is verified; Cowork, claude.ai, and other agents are not.
 - **New option:** a new required tool goes into `install_check.py` (`check_deps`) and the **Before you start** section of the skill that uses it.
 - **Search:** `rg -n "compatibility:|Before you start" skills`.
@@ -143,7 +148,7 @@ Every install requirement of `howtoai-dev` has one section here. Each section sa
 
 ## Test-first hook
 
-- **Setting:** `testing.test_first` (`block`, `warn`, or `off`).
+- **Setting:** `testing.test_first` (`block`, `warn`, or `off`). It acts only on a change whose user chose tests first at the plan's approval.
 - **Set by:** stated as a default in [Ask the project decisions](../INSTALL.md#ask-the-project-decisions).
 - **Read by:** the [dev_test_first.py](../hooks/dev_test_first.py) hook and [dev-test write: Check the start](../skills/dev-test/routes/write.md#check-the-start).
 - **Search:** `rg -n "test_first|tests-first" skills hooks`.
@@ -159,12 +164,21 @@ Every install requirement of `howtoai-dev` has one section here. Each section sa
 
 ## Deploy
 
-- **Setting:** `deploy.entry_points` in the settings, and one entry per target in `AGENTS/state/deploy-targets.json` (steps, rollback, health checks).
+- **Setting:** `deploy.entry_points` in the settings, and one entry per target in `AGENTS/state/deploy-targets.json` (steps, rollback, health checks). The workspace's own deploy scripts, when it keeps any (for example `AGENTS/deploy`), read this computer's folders from the top-level `deploy` key of `AGENTS/settings.json`, which `howtoai`'s settings step fills from the template; this plugin does not read that key. Deploys are optional.
 - **Set by:** [INSTALL: Deploy target](../INSTALL.md#deploy-target), which runs [dev-deploy: Set up a target](../skills/dev-deploy/routes/setup-target.md#find-what-exists) when the user wants it now.
 - **Read by:** [dev-deploy: Check the gate](../skills/dev-deploy/routes/deploy.md#check-the-gate) through [Record and close](../skills/dev-deploy/routes/deploy.md#record-and-close), `skills/dev-deploy/scripts/deploy.py`, and the [dev_safe_target.py](../hooks/dev_safe_target.py) hook for production approvals.
 - **Signs:** CI deploy jobs, `Makefile` targets, container files, Kubernetes manifests, Helm charts, Terraform folders, and the CLIs' current contexts ([dev-deploy: Find what exists](../skills/dev-deploy/routes/setup-target.md#find-what-exists)).
 - **New option:** a new platform needs no skill change: its steps live in the target entry and its facts in a workbook ([Get the workbooks](../skills/dev-deploy/routes/setup-target.md#get-the-workbooks)).
 - **Search:** `rg -n "targets.json|deploy\.entry_points|rollback" skills hooks`.
+
+## Pull request templates
+
+- **Setting:** `pull_request.repos`: one item per repository, `{"name", "path", "template"}`, where `template` is the PR template file's path inside the repository (for example `.azuredevops/pull_request_template.md`). The template stays in the repository and is read from the working tree each time; no copy is kept.
+- **Set by:** not asked at install; `dev-core`'s Setup route writes it after the user's yes, and a team adds it to its `settings.template.json`.
+- **Read by:** [dev-deploy: Find the repository and its template](../skills/dev-deploy/routes/pull-request.md#find-the-repository-and-its-template); the conflict check is `deploy.py conflicts`.
+- **Signs:** `.azuredevops/pull_request_template.md`, `.github/pull_request_template.md`, `.github/PULL_REQUEST_TEMPLATE/`, and `docs/pull_request_template.md` in each repository.
+- **New option:** none needed for another template file; a template that needs values the route does not fill is a change to [routes/pull-request.md](../skills/dev-deploy/routes/pull-request.md).
+- **Search:** `rg -n "pull_request|pull-request.md|conflicts" skills docs README.md`.
 
 ## Workbooks and versions
 
@@ -174,6 +188,15 @@ Every install requirement of `howtoai-dev` has one section here. Each section sa
 - **Signs:** manifests such as `*.csproj`, `global.json`, `package.json`, `pyproject.toml`, `Dockerfile`, and `*.tf`, with the version each declares.
 - **New option:** a new technology needs no skill change: Create makes its workbook. A new subject tag, or a new section in every workbook, is a change to `skills/dev-workbook/references/format.md` and `scripts/workbook.py`.
 - **Search:** `rg -n "workbook.py resolve|Codebase versions|record-version" skills agents`.
+
+## Library
+
+- **Setting:** `library.repos`, `library.docs`, `library.exclude`, `library.fetch`, `library.store`, `library.library_folder`, `library.refresh_after_days`, and `library.max_file_kb`; the store and its log in `<workspace>/<library.store>` (default `AGENTS/state/dev-library/`, kept out of Git), and project knowledge such as test questions in `<workspace>/<library.library_folder>` (default `AGENTS/library/`).
+- **Set by:** [dev-library: Before you start](../skills/dev-library/SKILL.md#before-you-start), after the user's yes; INSTALL does not ask it yet.
+- **Read by:** [dev-library](../skills/dev-library/SKILL.md) through `devcore.load_settings` in [sources.py](../skills/dev-library/scripts/sources.py); `uv` is checked by `install_check.py deps`.
+- **Signs:** the workspace's repository list in its `AGENTS.md`, and doc folders such as a ClickUp or wiki copy.
+- **New option:** a new language or file type is a new extractor in `skills/dev-library/scripts/` and its entry in `sources.kind_of` and [references/graph-model.md](../skills/dev-library/references/graph-model.md), with a fixture file and a test.
+- **Search:** `rg -n "library\.|dev-library" skills scripts docs README.md`.
 
 ## Hooks and hook rules
 

@@ -144,6 +144,9 @@ def check_deps(home, no_probe, search_path):
     it, _ = tool("kubectl", which, "required for Kubernetes deploys", "Install kubectl (winget install Kubernetes.kubectl)",
                  "deploy target: kubernetes")
     items.append(it)
+    it, _ = tool("uv", which, "required for dev-library index and search (its pinned packages run from uv's cache)",
+                 "Install uv (winget install astral-sh.uv)", "dev-library")
+    items.append(it)
 
     for name, choice in (("Atlassian MCP server", "tracker: jira"), ("Azure DevOps MCP server", "tracker: azure-devops")):
         items.append(item(name, "connector", f"required for {choice} (Azure DevOps can use az instead)" if "Azure" in name

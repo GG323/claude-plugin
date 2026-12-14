@@ -1,0 +1,3 @@
+steps:
+  - script: docker build .
+    displayName: Docker build

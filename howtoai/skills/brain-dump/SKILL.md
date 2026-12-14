@@ -23,7 +23,8 @@ compatibility: Needs file read and edit access to the workspace (Claude Code, Cl
 ## Before you start
 
 - **Input:** the brain dump as pasted text, dictated text, or a file path (a `.docx` is read with the `docx` skill). If there is no dump in the request, ask for it.
-- **Project map:** read the workspace's `AGENTS.md` (or `CLAUDE.md`), looking for a projects table or Project section that names each project, its scope, and its plan doc. With no map, take the workspace's `TODO.md` as the only plan doc and the Project section as its scope, and say so in the preview. With no `TODO.md` either, ask where the plan should live before writing anything.
+- **Plan docs from settings:** first read `brain-dump.plan_docs` in the workspace's `AGENTS/settings.json`: a list of plan doc paths relative to the workspace, set per computer because the plan doc may be private (for example `LOCAL/TODO.md`). When it is set, those are the plan docs, the first one the default; a listed file that does not exist is named in the preview and nothing is written to it until the user says where the plan is.
+- **Project map:** read the workspace's `AGENTS.md` (or `CLAUDE.md`), looking for a projects table or Project section that names each project, its scope, and its plan doc. With no map, take the plan docs from settings, else the workspace's `TODO.md`, as the only plan doc and the Project section as its scope, and say so in the preview. With no `TODO.md` either, ask where the plan should live before writing anything.
 - **Project named in the request:** if the user names a project ("for SEO: …"), every item goes to it unless an item plainly says otherwise.
 - **Large dumps:** above about 40 items, sort them all but show the preview grouped by project, so it stays readable.
 

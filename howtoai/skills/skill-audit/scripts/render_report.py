@@ -438,6 +438,12 @@ def cmd_log(args):
         sys.exit(1)
     report = args.report_link
     report = "[report](%s)" % report if re.match(r"^https?://", report) else "`%s`" % report.replace("\\", "/")
+    if not os.path.isfile(args.log):
+        # The first run on this computer starts the log in skill-audit's records folder.
+        os.makedirs(os.path.dirname(os.path.abspath(args.log)), exist_ok=True)
+        with open(args.log, "w", encoding="utf-8", newline="\n") as f:
+            f.write("# Run log\n\nOne row per audit run, newest last; `render_report.py log` writes it.\n\n"
+                    "| %s |\n| %s |\n" % (" | ".join(LOG_HEADER), " | ".join("---" for _ in LOG_HEADER)))
     with open(args.log, encoding="utf-8") as f:
         lines = f.read().splitlines()
     start = next((i for i, l in enumerate(lines) if l.startswith("| Date")), None)

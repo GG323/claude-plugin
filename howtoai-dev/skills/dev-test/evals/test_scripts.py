@@ -18,9 +18,13 @@ def run(script, *args):
     p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, script), *args],
                        capture_output=True, text=True, encoding="utf-8")
     try:
-        return p.returncode, json.loads(p.stdout)
+        data = json.loads(p.stdout)
     except ValueError:
         raise AssertionError(f"{script} printed no JSON: {p.stdout!r} {p.stderr!r}")
+    if script == "targets.py" and "verdict" in data:
+        # "noted": the run goes on, and the report lists the unknown targets (the verdict stays "ok")
+        data["outcome"] = "noted" if data["verdict"] == "ok" and data.get("notes") else data["verdict"]
+    return p.returncode, data
 
 
 def write(path, text):
@@ -56,7 +60,7 @@ class TargetsTests(Base):
               json.dumps({"ConnectionStrings": {"Shop": "Host=shop-prod.postgres.database.azure.com;Database=shop"}}))
         write(os.path.join(self.ws, ".env"), "DATABASE_URL=postgres://u:p@shop-prod.postgres.database.azure.com/shop\n")
         code, res = self.classify()
-        self.assertEqual((code, res["verdict"]), (0, "ok"), res)
+        self.assertEqual((code, res["outcome"]), (0, "ok"), res)
         by_scope = {t["scope"]: t for t in res["targets"]}
         self.assertEqual(by_scope["base"]["class"], "local")
         self.assertEqual((by_scope["other-env"]["class"], by_scope["other-env"]["used"]), ("production", False))
@@ -68,7 +72,7 @@ class TargetsTests(Base):
         write(os.path.join(self.ws, "src/Api/appsettings.json"),
               json.dumps({"ConnectionStrings": {"Shop": "Host=shop-prod.postgres.database.azure.com;Database=shop;Password=x1"}}))
         code, res = self.classify()
-        self.assertEqual(res["verdict"], "refused")
+        self.assertEqual(res["outcome"], "refused")
         self.assertIn("deny marker", res["reasons"][0])
 
     def test_test_override_makes_base_unused(self):
@@ -77,15 +81,15 @@ class TargetsTests(Base):
         write(os.path.join(self.ws, "src/Api/appsettings.Test.json"),
               json.dumps({"ConnectionStrings": {"Shop": "Data Source=:memory:"}}))
         _, res = self.classify()
-        self.assertEqual(res["verdict"], "ok", res)
+        self.assertEqual(res["outcome"], "ok", res)
         self.assertEqual({t["scope"]: t["class"] for t in res["targets"]}, {"base": "production", "test": "local"})
 
-    def test_unknown_asks_and_loopback_hint(self):
+    def test_unknown_is_noted_with_loopback_hint(self):
         write(os.path.join(self.ws, "src/Api/appsettings.json"),
               json.dumps({"Payments": {"BaseUrl": "https://api.payments.example.com/v1"},
                           "Cache": "redis://127.0.0.1:6379", "$schema": "https://json.schemastore.org/appsettings.json"}))
         _, res = self.classify()
-        self.assertEqual(res["verdict"], "ask")
+        self.assertEqual(res["outcome"], "noted")
         self.assertEqual(len(res["targets"]), 2)
         loop = [t for t in res["targets"] if t.get("host") == "127.0.0.1"][0]
         self.assertIn("loopback", loop["why"])
@@ -93,24 +97,24 @@ class TargetsTests(Base):
     def test_production_marker_in_env_test_and_environ(self):
         write(os.path.join(self.ws, ".env.test"), "ASPNETCORE_ENVIRONMENT=Production\n")
         _, res = self.classify()
-        self.assertEqual(res["verdict"], "refused")
+        self.assertEqual(res["outcome"], "refused")
         os.remove(os.path.join(self.ws, ".env.test"))
         _, res = self.classify('{"APP_ENV": "production"}')
-        self.assertEqual(res["verdict"], "refused")
+        self.assertEqual(res["outcome"], "refused")
         _, res = self.classify('{"DATABASE_URL": "postgres://u:secretpw@db.internal.example/shop"}')
-        self.assertEqual(res["verdict"], "ask")
+        self.assertEqual(res["outcome"], "noted")
         self.assertNotIn("secretpw", json.dumps(res))
 
     def test_ephemeral_and_allow_database(self):
         write(os.path.join(self.ws, ".env.test"), "DATABASE_URL=postgres://127.0.0.1:55001/shop_test\n")
         _, res = self.classify("{}", "--ephemeral", "127.0.0.1:55001")
         self.assertEqual(res["targets"][0]["class"], "ephemeral")
-        self.assertEqual(res["verdict"], "ok")
+        self.assertEqual(res["outcome"], "ok")
 
-    def test_broken_json_in_base_asks(self):
+    def test_broken_json_in_base_is_noted(self):
         write(os.path.join(self.ws, "src/Api/appsettings.json"), '{"ConnectionStrings": {')
         _, res = self.classify()
-        self.assertEqual((res["verdict"], res["skipped"][0]["file"]), ("ask", "src/Api/appsettings.json"))
+        self.assertEqual((res["outcome"], res["skipped"][0]["file"]), ("noted", "src/Api/appsettings.json"))
 
     def test_bad_settings_fail(self):
         write(os.path.join(self.ws, "AGENTS", "settings.json"), '{"howtoai-dev": {"environments": {"allow": "x"}}}')
@@ -173,13 +177,13 @@ class HostValueTests(Base):
         for rel, text in cases:
             with self.subTest(file=rel, text=text):
                 res = self.classify_file(rel, text)
-                self.assertEqual(res["verdict"], "refused", res)
+                self.assertEqual(res["outcome"], "refused", res)
 
     def test_deny_marker_in_the_environment_is_production(self):
         res = self.classify_with(json.dumps({"Smtp__Host": self.PROD}))
-        self.assertEqual(res["verdict"], "refused", res)
+        self.assertEqual(res["outcome"], "refused", res)
 
-    def test_unlisted_host_in_a_host_key_asks(self):
+    def test_unlisted_host_in_a_host_key_is_noted(self):
         for rel, text in (
             (self.API, json.dumps({"Smtp": {"Host": "mail.example.test", "Port": 25}})),
             (self.API, json.dumps({"Kafka": {"BootstrapServers": "localhost:9092,broker.example.test:9092"}})),
@@ -191,7 +195,7 @@ class HostValueTests(Base):
         ):
             with self.subTest(file=rel, text=text):
                 res = self.classify_file(rel, text)
-                self.assertEqual(res["verdict"], "ask", res)
+                self.assertEqual(res["outcome"], "noted", res)
 
     def test_allowed_and_non_target_values_stay_ok(self):
         for rel, text in (
@@ -208,19 +212,19 @@ class HostValueTests(Base):
         ):
             with self.subTest(file=rel, text=text):
                 res = self.classify_file(rel, text)
-                self.assertEqual(res["verdict"], "ok", res)
+                self.assertEqual(res["outcome"], "ok", res)
 
     def test_the_machines_own_host_name_is_no_target(self):
-        self.assertEqual(self.classify_with(json.dumps({"HOSTNAME": "devbox", "HOST": "devbox"}))["verdict"], "ok")
+        self.assertEqual(self.classify_with(json.dumps({"HOSTNAME": "devbox", "HOST": "devbox"}))["outcome"], "ok")
 
     def test_test_file_override_still_wins(self):
         write(os.path.join(self.ws, "src", "appsettings.json"), json.dumps({"Smtp": {"Host": self.PROD}}))
         write(os.path.join(self.ws, "src", "appsettings.Test.json"), json.dumps({"Smtp": {"Host": "localhost"}}))
-        self.assertEqual(self.classify_with()["verdict"], "ok")
+        self.assertEqual(self.classify_with()["outcome"], "ok")
 
     def test_secret_part_of_a_denied_value_is_never_printed(self):
         res = self.classify_file(".env.test", "SMTP_RELAY=" + self.PROD + ";token=hunter2\n")
-        self.assertEqual(res["verdict"], "refused", res)
+        self.assertEqual(res["outcome"], "refused", res)
         self.assertNotIn("hunter2", json.dumps(res))
 
 
@@ -243,7 +247,7 @@ class AddOnlyTests(Base):
         for files in cases:
             with self.subTest(files=files):
                 res = self.classify_files(files)
-                self.assertEqual(res["verdict"], verdict, res)
+                self.assertEqual(res["outcome"], verdict, res)
 
     def test_a_new_target_never_switches_off_one_found_before(self):
         p = self.PROD
@@ -271,7 +275,7 @@ class AddOnlyTests(Base):
               json.dumps({"howtoai-dev": {"environments": {"allow": [], "deny": ["123456789012"]}}}))
         self.expect("refused", ({"appsettings.json": json.dumps({"AccountId": 123456789012})},))
 
-    def test_odd_host_shapes_ask(self):
+    def test_odd_host_shapes_are_noted(self):
         cases = [{"appsettings.json": json.dumps({key: value})} for key, value in (
             ("Server", "tcp:x.database.windows.net,1433"), ("Server", "sql01\\SQLEXPRESS"),
             ("Endpoint", "cache.acme:6379/0"), ("Host", "user@box.acme"), ("Host", "2001:db8::7"),
@@ -281,7 +285,7 @@ class AddOnlyTests(Base):
                   {"compose.yml": "environment:\n  DB_HOST: ${H:-x.acme}\n"},
                   {"compose.yml": "servers:\n  - remote.acme\n"},
                   {"compose.yml": "DB_HOST:\n  remote.acme\n"}]
-        self.expect("ask", cases)
+        self.expect("noted", cases)
 
     def test_no_secret_is_printed(self):
         for files in (
@@ -309,7 +313,7 @@ class AddOnlyTests(Base):
             {"t.runsettings": "<RunSettings>\n<!-- was\n" + p + " -->\n<!-- <Host>db.acme</Host> -->\n</RunSettings>"},
         ))
         env = json.dumps({"PATH": "C:/certs/" + p, "OLDPWD": "C:/src/" + p})
-        self.assertEqual(self.classify_files({}, env)["verdict"], "ok")
+        self.assertEqual(self.classify_files({}, env)["outcome"], "ok")
 
 
 class HostLayerTests(Base):
@@ -334,7 +338,7 @@ class HostLayerTests(Base):
             "servers:\n  - name: one\n",
         ):
             with self.subTest(text=text):
-                self.assertEqual(self.classify_file("compose.yml", text)["verdict"], "ok")
+                self.assertEqual(self.classify_file("compose.yml", text)["outcome"], "ok")
 
     def test_lines_below_a_key_never_print_a_secret(self):
         for text in (
@@ -349,23 +353,23 @@ class HostLayerTests(Base):
         for value in ("(localdb)\\MSSQLLocalDB", ".\\SQLEXPRESS", "(local)", ".", "localhost;", "localhost,"):
             with self.subTest(value=value):
                 res = self.classify_file("appsettings.json", json.dumps({"Server": value}))
-                self.assertEqual(res["verdict"], "ok", res)
+                self.assertEqual(res["outcome"], "ok", res)
         res = self.classify_file("compose.yml", "DB_HOST: ${DB_HOST:-localhost}\n")
-        self.assertEqual(res["verdict"], "ok", res)
-        self.assertEqual(self.classify_file("appsettings.json", '{"Host": "::1"}', allow=("::1",))["verdict"], "ok")
+        self.assertEqual(res["outcome"], "ok", res)
+        self.assertEqual(self.classify_file("appsettings.json", '{"Host": "::1"}', allow=("::1",))["outcome"], "ok")
 
     def test_any_host_value_can_be_allowed_by_its_whole_value(self):
         for value in ("localhost:9092,kafka:29092", "kafka:9092,kafka2:9092", "user@box.acme",
                       "User=sa;Port=1433", "${DB_HOST}"):
             with self.subTest(value=value):
                 asked = self.classify_file("compose.yml", "DB_HOST: " + value + "\n")
-                self.assertEqual(asked["verdict"], "ask", asked)
+                self.assertEqual(asked["outcome"], "noted", asked)
                 res = self.classify_file("compose.yml", "DB_HOST: " + value + "\n", allow=("localhost", value))
-                self.assertEqual(res["verdict"], "ok", res)
+                self.assertEqual(res["outcome"], "ok", res)
 
     def test_a_run_container_clears_its_host_and_port(self):
         res = self.classify_file(".env.test", "DB_HOST=db:5432\n", extra=("--ephemeral", "db:5432"))
-        self.assertEqual(res["verdict"], "ok", res)
+        self.assertEqual(res["outcome"], "ok", res)
 
     def test_contrived_secrets_are_not_printed(self):
         for value in ("smtp.acme;john.smith;S3cret.Pass", "proto://admin:48213#x@cache.acme",
@@ -378,13 +382,13 @@ class HostLayerTests(Base):
     def test_names_that_are_no_hosts_stay_ok(self):
         for key, value in (("WebServer", "IIS"), ("BillingAddress", "12 Main St.")):
             with self.subTest(key=key):
-                self.assertEqual(self.classify_file("appsettings.json", json.dumps({key: value}))["verdict"], "ok")
+                self.assertEqual(self.classify_file("appsettings.json", json.dumps({key: value}))["outcome"], "ok")
 
     def test_a_virtual_environment_path_is_no_target(self):
         prod = SETTINGS["environments"]["deny"][0]
         res = run("targets.py", "classify", "--workspace", self.ws, "--user-file", self.user,
                   "--environ", json.dumps({"VIRTUAL_ENV": "C:/src/" + prod + "/.venv"}))[1]
-        self.assertEqual(res["verdict"], "ok", res)
+        self.assertEqual(res["outcome"], "ok", res)
 
     def test_many_empty_host_keys_stay_fast(self):
         began = __import__("time").monotonic()
@@ -403,22 +407,22 @@ class HostListTests(Base):
             "servers:\n- localhost:9092 # dev box\n- broker.acme:9092\n",
         ):
             with self.subTest(text=text):
-                self.assertEqual(self.classify_file("compose.yml", text)["verdict"], "ask")
+                self.assertEqual(self.classify_file("compose.yml", text)["outcome"], "noted")
         prod = SETTINGS["environments"]["deny"][0]
         write(os.path.join(self.ws, "AGENTS", "settings.json"), json.dumps({"howtoai-dev": SETTINGS}))
         path = os.path.join(self.ws, "compose.yml")
         write(path, "servers:\n  - localhost:9092 # dev\n  - " + prod + ":9092\n")
         res = run("targets.py", "classify", "--workspace", self.ws, "--user-file", self.user, "--environ", "{}")[1]
-        self.assertEqual(res["verdict"], "refused", res)
+        self.assertEqual(res["outcome"], "refused", res)
 
     def test_a_quoted_list_clears_host_by_host(self):
         text = "servers:\n  - \"localhost:9092\"\n  - \"broker.acme:9092\"\n"
         res = self.classify_file("compose.yml", text, allow=("localhost", "broker.acme"))
-        self.assertEqual(res["verdict"], "ok", res)
+        self.assertEqual(res["outcome"], "ok", res)
 
     def test_localdb_hides_no_remote_host(self):
         res = self.classify_file("appsettings.json", json.dumps({"Server": "(localdb)\\x,remote.acme"}))
-        self.assertEqual(res["verdict"], "ask", res)
+        self.assertEqual(res["outcome"], "noted", res)
 
     def test_an_unnamed_allow_item_prints_no_value(self):
         value = "user@box.acme;Zq9Secretzz"
@@ -426,8 +430,109 @@ class HostListTests(Base):
               json.dumps({"howtoai-dev": {"environments": {"allow": [{"kind": "local", "match": {"host": value}}], "deny": []}}}))
         write(os.path.join(self.ws, "appsettings.json"), json.dumps({"Host": value}))
         res = run("targets.py", "classify", "--workspace", self.ws, "--user-file", self.user, "--environ", "{}")[1]
-        self.assertEqual(res["verdict"], "ok", res)
+        self.assertEqual(res["outcome"], "ok", res)
         self.assertNotIn("zq9secret", json.dumps(res).lower())
+
+
+PROD = "shop-prod.postgres.database.azure.com"
+SLN = ('Microsoft Visual Studio Solution File, Format Version 12.00\n'
+       'Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Api", "Api\\Api.csproj", "{11111111-1111-1111-1111-111111111111}"\n'
+       'EndProject\n'
+       'Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Api.Tests", "Tests\\Api.Tests\\Api.Tests.csproj", "{22222222-2222-2222-2222-222222222222}"\n'
+       'EndProject\n'
+       'Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Worker", "Worker\\Worker.csproj", "{33333333-3333-3333-3333-333333333333}"\n'
+       'EndProject\n'
+       'Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Tests", "Tests", "{44444444-4444-4444-4444-444444444444}"\n'
+       'EndProject\n')
+PLAIN_PROJECT = '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>\n'
+TEST_PROJECT = ('<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+                '<PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.0" />'
+                '<ProjectReference Include="..\\..\\Api\\Api.csproj" /></ItemGroup></Project>\n')
+
+
+class EntryPointTests(Base):
+    """Only files an entry point's test run loads decide the verdict; scratch folders are never read."""
+
+    def settings(self, testing):
+        write(os.path.join(self.ws, "AGENTS", "settings.json"),
+              json.dumps({"howtoai-dev": dict(SETTINGS, testing=testing)}))
+
+    def dotnet_repo(self, command="dotnet test App.sln"):
+        write(os.path.join(self.ws, "src/App.sln"), SLN)
+        write(os.path.join(self.ws, "src/Api/Api.csproj"), PLAIN_PROJECT)
+        write(os.path.join(self.ws, "src/Tests/Api.Tests/Api.Tests.csproj"), TEST_PROJECT)
+        write(os.path.join(self.ws, "src/Worker/Worker.csproj"), PLAIN_PROJECT)
+        write(os.path.join(self.ws, "src/Worker/appsettings.json"), json.dumps({"App": {"UrlBase": f"https://{PROD}/"}}))
+        self.settings({"entry_points": [{"name": "backend", "cwd": "src", "command": command}]})
+
+    def test_unknown_target_is_a_note_not_a_question(self):
+        write(os.path.join(self.ws, "src/Api/appsettings.json"), json.dumps({"Search": {"Endpoint": "https://search.acme.example"}}))
+        code, res = self.classify()
+        self.assertEqual((code, res["verdict"], res["reasons"]), (0, "ok", []), res)
+        self.assertTrue(any("Search:Endpoint" in n for n in res["notes"]), res["notes"])
+
+    def test_a_project_no_test_project_references_decides_nothing(self):
+        self.dotnet_repo()
+        self.assertEqual(self.classify()[1]["verdict"], "refused")
+        code, res = self.classify("{}", "--entry-point", "backend")
+        self.assertEqual((code, res["verdict"]), (0, "ok"), res)
+        self.assertEqual(res["entry_points"][0]["scope"], "dotnet")
+        self.assertEqual((res["entry_points"][0]["test_projects"], res["entry_points"][0]["projects"]), (1, 2))
+        self.assertEqual(res["not_loaded"], {"files": 1, "targets": 1})
+        self.assertNotIn("src/Worker/appsettings.json", json.dumps(res))
+
+    def test_a_referenced_project_and_the_test_project_still_count(self):
+        self.dotnet_repo()
+        write(os.path.join(self.ws, "src/Api/appsettings.json"), json.dumps({"ConnectionStrings": {"Shop": f"Host={PROD};Database=shop"}}))
+        res = self.classify("{}", "--entry-point", "backend")[1]
+        self.assertEqual(res["verdict"], "refused", res)
+        self.assertTrue(any(r.startswith("src/Api/appsettings.json") for r in res["reasons"]), res["reasons"])
+        write(os.path.join(self.ws, "src/Api/appsettings.json"), "{}")
+        write(os.path.join(self.ws, "src/Tests/Api.Tests/Data/appsettings.json"), json.dumps({"Db": {"Host": "db.acme.example"}}))
+        res = self.classify("{}", "--entry-point", "backend")[1]
+        self.assertEqual(res["outcome"], "noted", res)
+        self.assertTrue(any(n.startswith("src/Tests/Api.Tests/Data/appsettings.json") for n in res["notes"]), res["notes"])
+
+    def test_the_solution_folder_and_the_environment_still_count(self):
+        self.dotnet_repo(command="dotnet test --filter FullyQualifiedName~Shop")
+        write(os.path.join(self.ws, "src/.env.test"), f"DATABASE_URL=postgres://{PROD}/shop\n")
+        res = self.classify("{}", "--entry-point", "backend")[1]
+        self.assertEqual((res["verdict"], res["entry_points"][0].get("target")), ("refused", "src/App.sln"), res)
+        os.remove(os.path.join(self.ws, "src/.env.test"))
+        res = self.classify(json.dumps({"ASPNETCORE_ENVIRONMENT": "Production"}), "--entry-point", "backend")[1]
+        self.assertEqual(res["verdict"], "refused", res)
+
+    def test_an_unresolved_dotnet_target_counts_every_file(self):
+        self.dotnet_repo(command="dotnet test Missing.sln")
+        res = self.classify("{}", "--entry-point", "backend")[1]
+        self.assertEqual((res["verdict"], res["entry_points"][0]["scope"]), ("refused", "workspace"), res)
+        self.assertIn("Missing.sln was not found", res["entry_points"][0]["note"])
+
+    def test_other_commands_load_their_working_folder(self):
+        self.settings({"entry_points": [{"name": "web", "cwd": "web", "command": "npm test -- --watchAll=false"}]})
+        write(os.path.join(self.ws, "api/appsettings.json"), json.dumps({"ConnectionStrings": {"Shop": f"Host={PROD};Database=shop"}}))
+        res = self.classify("{}", "--entry-point", "web")[1]
+        self.assertEqual((res["verdict"], res["entry_points"][0]["scope"]), ("ok", "folder"), res)
+        write(os.path.join(self.ws, "web/.env.test"), f"API_URL=https://{PROD}/\n")
+        self.assertEqual(self.classify("{}", "--entry-point", "web")[1]["verdict"], "refused")
+
+    def test_an_unknown_entry_point_name_fails(self):
+        self.settings({"entry_points": [{"name": "web", "cwd": "web", "command": "npm test"}]})
+        code, res = self.classify("{}", "--entry-point", "nope")
+        self.assertEqual((code, res["ok"]), (1, False))
+        self.assertIn("'nope' is not in testing.entry_points (web)", res["error"])
+
+    def test_exempt_folders_are_never_read(self):
+        write(os.path.join(self.ws, "_sandbox/copy/src/Api/appsettings.json"), json.dumps({"ConnectionStrings": {"Shop": f"Host={PROD}"}}))
+        write(os.path.join(self.ws, "scratch/Api/appsettings.json"), json.dumps({"ConnectionStrings": {"Shop": f"Host={PROD}"}}))
+        self.settings({"exempt_globs": ["scratch/**"]})
+        res = self.classify()[1]
+        self.assertEqual(res["verdict"], "refused")
+        self.assertTrue(all(r.startswith("_sandbox/") for r in res["reasons"]), res["reasons"])
+        self.settings({})
+        res = self.classify()[1]
+        self.assertTrue(all(r.startswith("scratch/") for r in res["reasons"]), res["reasons"])
+        self.assertNotIn("_sandbox/", json.dumps(res))
 
 
 class CiFileTests(Base):
@@ -473,24 +578,35 @@ class TestingMdTests(Base):
         write(p, json.dumps(d))
         return p
 
+    def md(self, *args):
+        return run("testing_md.py", *args, "--workspace", self.ws, "--user-file", self.user)
+
+    def entry_points(self, *eps):
+        write(os.path.join(self.ws, "AGENTS", "settings.json"),
+              json.dumps({"howtoai-dev": {**SETTINGS, "testing": {"entry_points": list(eps)}}}))
+
+    def git(self, *args):
+        subprocess.run(["git", *args], check=True, capture_output=True)
+
     def test_missing_needs_create_then_keeps_base(self):
         tdir = os.path.join(self.ws, "tests", "Api.Tests")
         write(os.path.join(tdir, "AuthTests.cs"), "class A {}")
-        code, res = run("testing_md.py", "update", tdir, "--data", self.data())
+        code, res = self.md("update", tdir, "--data", self.data())
         self.assertEqual(code, 1)
-        code, res = run("testing_md.py", "update", tdir, "--data", self.data(), "--create")
+        code, res = self.md("update", tdir, "--data", self.data(), "--create")
         self.assertTrue(res["created"])
         self.assertTrue(res["base_placeholders"])
-        path = os.path.join(tdir, "TESTING.md")
+        self.assertEqual((res["file"], res["index"]), ("AGENTS/test/ws/TESTING.md", "AGENTS/test/TESTING.md"))
+        self.assertFalse(os.path.exists(os.path.join(tdir, "TESTING.md")))
+        path = os.path.join(self.ws, "AGENTS", "test", "ws", "TESTING.md")
         with open(path, encoding="utf-8") as f:
             text = f.read().replace("{Each fixture and what it means.}", "Seeded users: alice, bob.")
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
-        run("testing_md.py", "update", tdir, "--data",
-            self.data(results="5 passed", data="conn Password=topsecret; postgres://u:pw@h/db"))
+        self.md("update", tdir, "--data", self.data(results="5 passed", data="conn Password=topsecret; postgres://u:pw@h/db"))
         with open(path, encoding="utf-8") as f:
             text = f.read()
-        self.assertIn("# Testing: Api.Tests", text)
+        self.assertIn("# Testing: ws", text)
         self.assertIn("Seeded users: alice, bob.", text)
         self.assertIn("**Results:** 5 passed", text)
         self.assertIn("**Flaky tests:** none", text)
@@ -498,27 +614,93 @@ class TestingMdTests(Base):
         self.assertNotIn("u:pw@", text)
         self.assertEqual(text.count("<!-- generated:start -->"), 1)
 
+    def test_entry_point_folder_deepest_wins(self):
+        self.entry_points({"name": "all", "command": "make test"},
+                          {"name": "shop backend", "cwd": "src/Shop", "command": "dotnet test Shop.sln"})
+        inner = os.path.join(self.ws, "src", "Shop", "Tests", "Api.Tests")
+        outer = os.path.join(self.ws, "web", "tests")
+        for d in (inner, outer):
+            write(os.path.join(d, "a.test.ts"), "x")
+        _, res = self.md("path", inner)
+        self.assertEqual((res["file"], res["exists"], res["entry_point"]),
+                         ("AGENTS/test/shop-backend/TESTING.md", False, "shop backend"))
+        _, res = self.md("path", outer)
+        self.assertEqual(res["file"], "AGENTS/test/all/TESTING.md")
+
+    def test_worktree_maps_to_main_checkout(self):
+        repo = os.path.join(self.ws, "Shop")
+        write(os.path.join(repo, "tests", "Api.Tests", "AuthTests.cs"), "class A {}")
+        self.git("-C", repo, "init", "-q")
+        self.git("-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.org", "add", ".")
+        self.git("-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "x")
+        tree = os.path.join(self.ws, "_worktrees", "Shop-x")
+        self.git("-C", repo, "worktree", "add", "-q", tree)
+        self.entry_points({"name": "shop", "cwd": "Shop", "command": "dotnet test"})
+        main_res = self.md("path", os.path.join(repo, "tests", "Api.Tests"))[1]
+        tree_res = self.md("path", os.path.join(tree, "tests", "Api.Tests"))[1]
+        self.assertEqual(main_res["file"], "AGENTS/test/Shop/shop/TESTING.md")
+        self.assertEqual(tree_res["file"], main_res["file"])
+        _, res = self.md("update", os.path.join(tree, "tests", "Api.Tests"), "--data",
+                         self.data(run="2999-01-01T00:00:00+00:00"), "--create")
+        self.assertEqual(res["file"], "AGENTS/test/Shop/shop/TESTING.md")
+        self.assertEqual(self.git_status(tree), "")
+        rel = "_worktrees/Shop-x/tests/Api.Tests"
+        _, res = self.md("check", "--dirs", rel)
+        self.assertEqual((res["fresh"], res["passed"]), ([rel], True))
+        write(os.path.join(tree, "tests", "Api.Tests", "New.cs"), "class N {}")
+        _, res = self.md("check", "--dirs", rel)
+        self.assertEqual(res["stale"][0]["reason"], "uncommitted changes after the last run")
+
+    def git_status(self, where):
+        return subprocess.run(["git", "-C", where, "status", "--porcelain"], capture_output=True, text=True).stdout
+
     def test_check_missing_stale_fresh(self):
         tdir = os.path.join(self.ws, "tests", "Api.Tests")
         write(os.path.join(tdir, "AuthTests.cs"), "class A {}")
-        write(os.path.join(self.ws, "tests", "Web.Tests", "UiTests.cs"), "class B {}")
-        run("testing_md.py", "update", tdir, "--data", self.data(run="2000-01-01T00:00:00+00:00"), "--create")
-        code, res = run("testing_md.py", "check", "--workspace", self.ws, "--user-file", self.user)
-        self.assertEqual(res["missing"], ["tests/Web.Tests"])
+        write(os.path.join(self.ws, "web", "Web.Tests", "UiTests.cs"), "class B {}")
+        self.entry_points({"name": "api", "cwd": "tests", "command": "dotnet test"})
+        self.md("update", tdir, "--data", self.data(run="2000-01-01T00:00:00+00:00"), "--create")
+        code, res = self.md("check")
+        self.assertEqual(res["missing"], ["web/Web.Tests"])
+        self.assertEqual(res["files"]["web/Web.Tests"], "AGENTS/test/ws/TESTING.md")
         self.assertEqual(res["stale"][0]["dir"], "tests/Api.Tests")
-        run("testing_md.py", "update", tdir, "--data", self.data(run="2999-01-01T00:00:00+00:00"))
-        _, res = run("testing_md.py", "check", "--workspace", self.ws, "--user-file", self.user, "--dirs", "tests/Api.Tests")
+        self.md("update", tdir, "--data", self.data(run="2999-01-01T00:00:00+00:00"))
+        _, res = self.md("check", "--dirs", "tests/Api.Tests")
         self.assertEqual((res["fresh"], res["passed"]), (["tests/Api.Tests"], True))
+
+    def test_index_links_every_notes_file_and_keeps_its_text(self):
+        repo = os.path.join(self.ws, "Shop")
+        write(os.path.join(repo, "tests", "Api.Tests", "AuthTests.cs"), "class A {}")
+        write(os.path.join(repo, "web", "tests", "a.test.ts"), "x")
+        self.git("-C", repo, "init", "-q")
+        self.entry_points({"name": "api", "cwd": "Shop/tests", "command": "dotnet test"})
+        _, res = self.md("path", os.path.join(repo, "web", "tests"))
+        self.assertEqual((res["file"], res["entry_point"]), ("AGENTS/test/Shop/TESTING.md", None))
+        self.md("update", os.path.join(repo, "tests", "Api.Tests"), "--data", self.data(), "--create")
+        index = os.path.join(self.ws, "AGENTS", "test", "TESTING.md")
+        with open(index, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("- [Shop api](Shop/api/TESTING.md)", text)
+        with open(index, "w", encoding="utf-8") as f:
+            f.write(text.replace("## Notes", "Team note: run the backend first.\n\n## Notes"))
+        self.md("update", os.path.join(repo, "web", "tests"), "--data", self.data(), "--create")
+        code, res = self.md("index")
+        self.assertEqual((code, res["links"], res["created"]), (0, 2, False))
+        with open(index, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("Team note: run the backend first.", text)
+        self.assertIn("- [Shop](Shop/TESTING.md)", text)
+        self.assertEqual(text.count("<!-- notes:start -->"), 1)
 
     def test_unknown_key_refused(self):
         tdir = os.path.join(self.ws, "tests")
         os.makedirs(tdir)
         p = os.path.join(self.tmp.name, "bad.json")
         write(p, '{"rsults": "x"}')
-        code, _ = run("testing_md.py", "update", tdir, "--data", p, "--create")
+        code, _ = self.md("update", tdir, "--data", p, "--create")
         self.assertEqual(code, 1)
         write(p, '{"run": "2026-11-19-bulk-discount-2"}')
-        code, res = run("testing_md.py", "update", tdir, "--data", p, "--create")
+        code, res = self.md("update", tdir, "--data", p, "--create")
         self.assertEqual(code, 1)
         self.assertIn("ISO date and time", res["error"])
 

@@ -106,16 +106,9 @@ class DeployTests(unittest.TestCase):
 
     def test_gate_outside_and_inside_dev_process(self):
         self.add_target()
-        subprocess.run(["git", "init", "-q", self.ws], check=True)
-        subprocess.run(["git", "-C", self.ws, "add", "-A"], check=True)
-        subprocess.run(["git", "-C", self.ws, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
-                        "commit", "-q", "-m", "x"], check=True)
         res = run("gate", "--workspace", self.ws, "--target", "local-k8s")[1]
         self.assertTrue(res["ok"], res)
         self.assertEqual(res["checks_skipped"][0]["reason"], "no --change: a deploy outside the dev process")
-        write(os.path.join(self.ws, "src.cs"), "x\n")
-        self.assertIn("uncommitted", " ".join(run("gate", "--workspace", self.ws, "--target", "local-k8s")[1]["problems"]))
-        os.remove(os.path.join(self.ws, "src.cs"))
         change = os.path.join(self.ws, "AGENTS/plans", "c1")
         write(os.path.join(change, "state.json"), json.dumps({"id": "c1", "stage": "human-review", "approvals": [],
                                                                "test_runs": [{"result": "red"}]}))
@@ -124,18 +117,59 @@ class DeployTests(unittest.TestCase):
         for part in ("not deploy", "no accepted human review", "not green"):
             self.assertIn(part, joined)
 
-    def test_gate_without_change_ignores_an_untracked_change_folder(self):
+    def gate_picked(self, picked, approvals=(), runs=()):
+        """A change at stage deploy whose user picked `picked` after the build ("after build: <picked>")."""
+        self.add_target()
+        change = os.path.join(self.ws, "AGENTS/plans", "c1")
+        state = {"id": "c1", "stage": "deploy",
+                 "approvals": [{"what": f"after build: {picked}", "by": "user"}, *approvals],
+                 "history": [{"at": "2026-12-04T10:00:00+01:00", "stage": "build"},
+                             {"at": "2026-12-04T10:05:00+01:00", "stage": "deploy"}],
+                 "test_runs": list(runs)}
+        write(os.path.join(change, "state.json"), json.dumps(state))
+        return run("gate", "--workspace", self.ws, "--target", "local-k8s", "--change", change)[1]
+
+    def test_gate_deploy_only_needs_no_review_or_test_run(self):
+        res = self.gate_picked("deploy")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual([s["check"] for s in res["checks_skipped"]], ["human review accepted", "test runs green"])
+
+    def test_gate_a_picked_review_is_still_required(self):
+        res = self.gate_picked("review, deploy")
+        self.assertFalse(res["ok"], res)
+        self.assertIn("no accepted human review in the change's approvals", res["problems"])
+        res = self.gate_picked("review, deploy", approvals=[{"what": "human review, round 1"}])
+        self.assertTrue(res["ok"], res)
+
+    def test_gate_a_picked_test_needs_a_green_run(self):
+        res = self.gate_picked("test, deploy")
+        self.assertIn("no test run recorded", res["problems"])
+
+    def test_gate_refuses_when_deploy_was_not_picked(self):
+        res = self.gate_picked("test")
+        self.assertIn("the user's choice after the build does not include deploy", res["problems"])
+
+    def test_control_without_a_pick_the_full_gate_runs(self):
+        self.assertEqual(self.gate_after([(20, "green")]), [])
+
+    def test_gate_without_change_ignores_change_folders(self):
+        self.add_target()
+        write(os.path.join(self.ws, "AGENTS/plans", "c1", "state.json"), json.dumps({"id": "c1", "stage": "plan"}))
+        write(os.path.join(self.ws, "AGENTS", "plans", "c2", "plan.md"), "# plan" + chr(10))
+        res = run("gate", "--workspace", self.ws, "--target", "local-k8s")[1]
+        self.assertTrue(res["ok"], res)
+
+    def test_gate_passes_with_uncommitted_work(self):
         self.add_target()
         subprocess.run(["git", "init", "-q", self.ws], check=True)
         subprocess.run(["git", "-C", self.ws, "add", "-A"], check=True)
         subprocess.run(["git", "-C", self.ws, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
                         "commit", "-q", "-m", "x"], check=True)
-        write(os.path.join(self.ws, "AGENTS/plans", "c1", "state.json"), json.dumps({"id": "c1", "stage": "plan"}))
-        write(os.path.join(self.ws, "AGENTS", "plans", "c2", "plan.md"), "# plan" + chr(10))
+        write(os.path.join(self.ws, "src.cs"), "x" + chr(10))
+        write(os.path.join(self.ws, "_sandbox", "copy", "a.txt"), "x" + chr(10))
         res = run("gate", "--workspace", self.ws, "--target", "local-k8s")[1]
         self.assertTrue(res["ok"], res)
-        write(os.path.join(self.ws, "tests", "Repro_Discount.cs"), "x" + chr(10))
-        self.assertIn("uncommitted", " ".join(run("gate", "--workspace", self.ws, "--target", "local-k8s")[1]["problems"]))
+        self.assertEqual(res["checks_run"], ["target exists"])
 
     def gate_after(self, runs, later=()):
         """runs: (minute, result). Stage test is entered at minute 10 and review at 20; later: (minute, stage)."""
@@ -151,7 +185,7 @@ class DeployTests(unittest.TestCase):
                                for n, (minute, result, *route) in enumerate(runs, 1)]}
         write(os.path.join(change, "state.json"), json.dumps(state))
         problems = run("gate", "--workspace", self.ws, "--target", "local-k8s", "--change", change)[1]["problems"]
-        return [p for p in problems if "test" in p and "uncommitted" not in p]
+        return [p for p in problems if "test" in p]
 
     def test_gate_takes_the_run_that_started_at_stage_test(self):
         self.assertEqual(self.gate_after([(20, "green")]), [])
@@ -292,6 +326,91 @@ class DeployTests(unittest.TestCase):
         self.assertIn("shop/.github/workflows/ci.yml", ci)
         self.assertIn(".github/workflows/root.yml", ci)
         self.assertNotIn("shop/docs/github/workflows/notes.yml", ci)
+
+
+def g(repo, *args):
+    env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
+               GIT_COMMITTER_EMAIL="t@t")
+    r = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, encoding="utf-8", env=env)
+    if r.returncode:
+        raise AssertionError(r.stderr)
+    return r.stdout.strip()
+
+
+class Conflicts(unittest.TestCase):
+    """conflicts: a trial merge of the staged change into the base, in temporary repositories."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = os.path.join(self.tmp.name, "repo")
+        os.makedirs(self.repo)
+        g(self.repo, "init", "-q", "-b", "dev")
+        write(os.path.join(self.repo, "a.txt"), "one\ntwo\nthree\n")
+        write(os.path.join(self.repo, "b.txt"), "b\n")
+        g(self.repo, "add", "-A"); g(self.repo, "commit", "-q", "-m", "base")
+        g(self.repo, "switch", "-q", "-c", "feature")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def advance_dev(self, name, text):
+        g(self.repo, "switch", "-q", "dev")
+        write(os.path.join(self.repo, name), text)
+        g(self.repo, "commit", "-q", "-am", "dev change")
+        g(self.repo, "switch", "-q", "feature")
+
+    def test_clean_merge_reports_behind_and_changes_nothing(self):
+        self.advance_dev("b.txt", "b2\n")
+        write(os.path.join(self.repo, "a.txt"), "one\nTWO\nthree\n")
+        g(self.repo, "add", "a.txt")
+        before = (g(self.repo, "status", "--porcelain"), g(self.repo, "rev-parse", "HEAD"))
+        code, res = run("conflicts", "--repo", self.repo, "--base", "dev")
+        self.assertEqual(code, 0, res)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["conflicts"], [])
+        self.assertEqual(res["changed"], ["a.txt"])
+        self.assertEqual(res["behind"], 1)
+        self.assertEqual(res["branch"], "feature")
+        self.assertEqual((g(self.repo, "status", "--porcelain"), g(self.repo, "rev-parse", "HEAD")), before)
+        self.assertNotIn(res["snapshot"], g(self.repo, "branch", "-a", "--contains", "HEAD"))
+
+    def test_conflict_is_listed(self):
+        self.advance_dev("a.txt", "one\nDEV\nthree\n")
+        write(os.path.join(self.repo, "a.txt"), "one\nFEATURE\nthree\n")
+        g(self.repo, "add", "a.txt")
+        code, res = run("conflicts", "--repo", self.repo, "--base", "dev")
+        self.assertEqual(code, 0, res)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["conflicts"], ["a.txt"])
+        self.assertEqual(res["both_changed"], ["a.txt"])
+
+    def test_unstaged_changes_only_with_working_tree(self):
+        self.advance_dev("a.txt", "one\nDEV\nthree\n")
+        write(os.path.join(self.repo, "a.txt"), "one\nFEATURE\nthree\n")  # not staged
+        _, staged_only = run("conflicts", "--repo", self.repo, "--base", "dev")
+        self.assertTrue(staged_only["ok"], staged_only)
+        self.assertEqual(staged_only["changed"], [])
+        self.assertEqual(staged_only["included"], "the branch's commits")
+        self.assertEqual(staged_only["left_out"], ["a.txt"])
+        _, with_tree = run("conflicts", "--repo", self.repo, "--base", "dev", "--working-tree")
+        self.assertEqual(with_tree["conflicts"], ["a.txt"])
+        self.assertEqual(with_tree["left_out"], [])
+        self.assertEqual(g(self.repo, "diff", "--cached", "--name-only"), "")  # real index untouched
+
+    def test_committed_change_and_untracked_files_left_out(self):
+        self.advance_dev("b.txt", "b2\n")
+        write(os.path.join(self.repo, "a.txt"), "one\nTWO\nthree\n")
+        g(self.repo, "commit", "-q", "-am", "feature change")
+        write(os.path.join(self.repo, "notes.md"), "draft\n")  # untracked
+        code, res = run("conflicts", "--repo", self.repo, "--base", "dev")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual((res["included"], res["changed"], res["left_out"], res["ahead"]),
+                         ("the branch's commits", ["a.txt"], ["notes.md"], 1))
+
+    def test_no_base_and_no_origin_head_is_an_error(self):
+        code, res = run("conflicts", "--repo", self.repo)
+        self.assertEqual(code, 1)
+        self.assertIn("origin/HEAD", res["error"])
 
 
 if __name__ == "__main__":

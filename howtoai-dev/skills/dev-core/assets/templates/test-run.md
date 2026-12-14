@@ -10,6 +10,8 @@ Written by `dev-test`. The Targets table comes from `targets.py classify`, the R
 | --- | --- | --- | --- | --- |
 | {name} | {database / queue / api / server / cloud} | {file:line and key, value redacted} | {local / dev / test / remote-test / ephemeral / unknown / production} | {yes / no: not loaded / no: overridden / refused} |
 
+**Notes:** {each item of `notes` from `targets.py classify` (unknown targets, unreadable files, unresolved entry points), and how many files and targets no entry point loads (`not_loaded`); "none"}
+
 {When the run was refused: which target, which rule, and what the user can change.}
 
 ## Results

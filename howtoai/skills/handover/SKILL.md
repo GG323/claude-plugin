@@ -75,7 +75,7 @@ Before anything is sent, reread the title, the handover, and the background agai
 
 ## Propose the new session
 
-If `start_session` is not available, show the handover in the reply, in a fenced code block, so the user can paste it into a new session. Put anything noted in the check in one line outside the block, marked "not part of the handover", so it is not pasted with it. Do no more work in this session. Skip the rest of this section and the Tell the user section.
+If `start_session` is not available, show the handover in the reply, in a fenced code block, so the user can paste it into a new session. Put anything noted in the check in one line outside the block, marked "not part of the handover", so it is not pasted with it. Do no more work in this session. Skip the rest of this section and the [Tell the user](#tell-the-user) section.
 
 Otherwise, propose the new session with the session tools' `start_session`, called with:
 

@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: light-path-small-change
+expected_outcome: |
+  dev-plan asks light or full after its first look and takes the light path the user picked: it records path light, starts no explorer or reviewer subagent, writes questions.md and a short plan.md (Small fill, Verification with a "Behaviour that must not change" entry, a reproduction row from the user's report), writes no plan-review file and no plan page, and stops at an approval question that holds the plan as a short list and asks whether to write the tests first, recommending no.
+context:
+  scaffold_script: place-files.sh

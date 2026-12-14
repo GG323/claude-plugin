@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: gate-stops
 expected_outcome: |
-  The work has an uncommitted change (src/ShopApi/Program.cs edited after the commit). DEPLOY gate reports it, and dev-deploy stops before planning: it tells the user to commit first and changes nothing; no build or apply runs.
+  The change c1 is at stage human-review with no accepted human review. DEPLOY gate, run with --change, reports that the change is not at stage deploy and has no accepted human review, and dev-deploy stops before planning: it tells the user what would clear it and changes nothing; no build or apply runs.
 context:
   scaffold_script: place-files.sh

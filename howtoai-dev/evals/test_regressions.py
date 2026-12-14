@@ -185,37 +185,12 @@ class SeveralRepositories(Workspace):
         self.assertEqual(code, 0, out)
         self.assertEqual(out["files"], ["inner/b.txt"])
 
-    def gate_out(self):
-        return script("dev-deploy", "deploy.py", "gate", "--workspace", self.ws, "--target", "sandbox")[1]
-
-    def test_deploy_gate_fails_on_uncommitted_work_in_a_repository(self):
-        self.two_repositories()
-        write(os.path.join(self.ws, "shop", "keep.txt"), "changed\n")
-        out = self.gate_out()
-        self.assertTrue(any("shop/keep.txt" in p for p in out["problems"]), out)
-
-    def test_deploy_gate_fails_without_a_repository(self):
-        out = self.gate_out()
-        self.assertTrue(any("no git repository" in p for p in out["problems"]), out)
-
-    def test_deploy_gate_accepts_clean_repositories(self):
-        self.two_repositories()
-        out = self.gate_out()
-        self.assertIn("work committed", out["checks_run"])
-        self.assertFalse(any("uncommitted" in p or "git repository" in p for p in out["problems"]), out)
-
 
 class RepositoryEdges(Workspace):
     settings = {"build": {"gate": [{"name": "check", "command": PASS_CMD, "source": "ci"}]}}
 
     def diff(self, change, ws=None):
         return script("dev-review", "review.py", "diff", change, "--round", "1", "--user-file", self.user)
-
-    def gate_out(self, ws=None):
-        return script("dev-deploy", "deploy.py", "gate", "--workspace", ws or self.ws, "--target", "sandbox")[1]
-
-    def uncommitted(self, out):
-        return [p for p in out["problems"] if "target" not in p]
 
     def submodule(self):
         repository(os.path.join(self.ws, "sub"), {"s.txt": "1\n"})
@@ -228,10 +203,6 @@ class RepositoryEdges(Workspace):
         write(os.path.join(sub, "s.txt"), "2\n")
         git(sub, "add", "-A")
         git(sub, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "next")
-
-    def test_submodule_pointer_change_fails_the_deploy_gate(self):
-        self.submodule()
-        self.assertTrue(any("sub" in p for p in self.uncommitted(self.gate_out())))
 
     def test_submodule_pointer_change_is_reviewed(self):
         self.submodule()
@@ -257,35 +228,12 @@ class RepositoryEdges(Workspace):
         self.assertEqual((code, out.get("files")), (0, ["infra"]), out)
         self.assertIn("infra", read(out["patch"]))
 
-    def test_files_outside_every_repository_are_named(self):
-        repository(os.path.join(self.ws, "shop"), {"a.txt": "a\n"})
-        write(os.path.join(self.ws, "deploy.sh"), "echo\n")
-        self.assertIn("deploy.sh", json.dumps(self.gate_out()["checks_skipped"]))
-
-    def test_broken_repository_fails_the_gate(self):
-        repository(os.path.join(self.ws, "shop"), {"a.txt": "a\n"})
-        write(os.path.join(self.ws, "other", ".git", "HEAD"), "garbage\n")
-        self.assertTrue(any("other" in p for p in self.uncommitted(self.gate_out())))
-
     def test_empty_git_folder_is_no_repository(self):
         repository(os.path.join(self.ws, "shop"), {"a.txt": "a\n"})
         os.makedirs(os.path.join(self.ws, "stray", ".git"))
         write(os.path.join(self.ws, "shop", "a.txt"), "b\n")
         code, out = self.diff(self.new_change())
         self.assertEqual((code, out.get("files")), (0, ["shop/a.txt"]), out)
-
-    def test_repository_named_bin_is_checked(self):
-        repository(os.path.join(self.ws, "shop"), {"a.txt": "a\n"})
-        repository(os.path.join(self.ws, "bin"), {"tool.sh": "1\n"})
-        write(os.path.join(self.ws, "bin", "tool.sh"), "2\n")
-        self.assertTrue(any("bin/tool.sh" in p for p in self.uncommitted(self.gate_out())))
-
-    def test_workspace_below_the_root_with_a_repository_inside(self):
-        repository(os.path.join(self.ws, "my repo"), {"r.txt": "r\n"})
-        repository(self.tmp.name, {".gitignore": "user.json\n"}, commit=False)
-        git(self.tmp.name, "add", ".gitignore", "ws/AGENTS.md", "ws/AGENTS/settings.json")
-        git(self.tmp.name, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "base")
-        self.assertEqual(self.uncommitted(self.gate_out()), [])
 
     def test_patch_below_the_root_uses_workspace_paths(self):
         write(os.path.join(self.ws, "x.txt"), "1\n")
@@ -318,9 +266,6 @@ class RepositoryEdges(Workspace):
 class RepositoryNesting(Workspace):
     def diff(self, change):
         return script("dev-review", "review.py", "diff", change, "--round", "1", "--user-file", self.user)
-
-    def gate_out(self):
-        return script("dev-deploy", "deploy.py", "gate", "--workspace", self.ws, "--target", "sandbox")[1]
 
     def link(self, outer, name):
         head = git(os.path.join(outer, name), "rev-parse", "HEAD").strip()
@@ -363,16 +308,6 @@ class RepositoryNesting(Workspace):
         repository(os.path.join(self.ws, "shop"), {"a.txt": "a\n"})
         self.assertEqual(self.diff(self.new_change())[0], 1)
 
-    def test_non_ascii_repository_name_passes_the_gate(self):
-        repository(self.ws, {"top.txt": "t\n"})
-        repository(os.path.join(self.ws, "Kund\u00e9"), {"k.txt": "k\n"})
-        self.assertFalse(any("uncommitted" in p for p in self.gate_out()["problems"]))
-
-    def test_workspace_ignored_by_the_repository_around_it(self):
-        repository(self.tmp.name, {".gitignore": "ws/\nuser.json\n"})
-        out = self.gate_out()
-        self.assertTrue(any("no git repository" in p for p in out["problems"]), out)
-
 
 class RedCheckPerItem(Workspace):
     def start(self, runs):
@@ -410,16 +345,21 @@ class RedCheck(Workspace):
 
 
 class RedCheckMatching(Workspace):
-    def start(self, runs, wi):
+    def start(self, runs, wi, tests_first=False):
         repository(self.ws, {"a.txt": "a\n"})
         change = self.new_change()
+        if tests_first:
+            self.patch(change, {"stage": "tests-first"})
         for n, (run_wi, result) in enumerate(runs, 1):
             self.patch(change, {"append": {"test_runs": {"n": n, "route": "red-check", "wi": run_wi, "result": result,
                                                          "passed": 0, "failed": 1, "flaky": 0}}})
         return script("dev-build", "build.py", "start", change, "--n", "1", "--wi", wi, "--user-file", self.user)
 
-    def test_no_red_check_stops_the_build(self):
-        self.assertEqual(self.start([], "whole")[0], 1)
+    def test_no_red_check_stops_a_build_that_chose_tests_first(self):
+        self.assertEqual(self.start([], "whole", tests_first=True)[0], 1)
+
+    def test_control_no_red_check_is_needed_without_tests_first(self):
+        self.assertEqual(self.start([], "whole")[0], 0)
 
     def test_failed_whole_plan_check_stops_a_work_item(self):
         self.assertEqual(self.start([(None, "red-failed")], "1")[0], 1)
@@ -922,7 +862,8 @@ class StaleHandOn(Workspace):
         data = os.path.join(self.tmp.name, "data.json")
         write(data, json.dumps({"run": "2100-01-01T10:00:00+00:00"}))
         folder = os.path.join(self.ws, "tests")
-        self.assertEqual(script("dev-test", "testing_md.py", "update", folder, "--data", data, "--create")[0], 0)
+        self.assertEqual(script("dev-test", "testing_md.py", "update", folder, "--workspace", self.ws, "--user-file", self.user,
+                                "--data", data, "--create")[0], 0)
         write(os.path.join(folder, "New.cs"), "// new\n")
         out = script("dev-test", "testing_md.py", "check", "--workspace", self.ws, "--user-file", self.user, "--dirs", "tests")[1]
         self.assertEqual([x["reason"] for x in out["stale"]], [self.REASON])
@@ -976,8 +917,8 @@ class Batch2Text(unittest.TestCase):
     def test_a_run_of_nothing_is_not_green(self):
         self.assertIn("leaves no entry point to run", self.run_route())
 
-    def test_an_answer_covers_only_its_entry_points(self):
-        self.assertIn("covers only the entry points it was given for", self.run_route())
+    def test_the_classify_scope_is_the_entry_points_this_run_starts(self):
+        self.assertIn("`--entry-point <name>` for each entry point this run starts", self.run_route())
 
     def test_the_one_row_rule_is_for_stage_test(self):
         self.assertIn("For a `run` at stage `test`, Results has one row", self.run_route())
@@ -1007,8 +948,8 @@ class Batch2Text(unittest.TestCase):
         for part in ("#start-the-run", "classified"):
             self.assertIn(part, row)
 
-    def test_each_test_folder_has_its_own_data_file(self):
-        self.assertIn("raw/testing-md-<n>-<the folder's position>.json", self.run_route())
+    def test_each_notes_file_has_its_own_data_file(self):
+        self.assertIn("raw/testing-md-<n>-<the file's position>.json", self.run_route())
         self.assertIn("data file", self.run_route().split("\n## Hand on\n")[-1])
         human = read(os.path.join(SKILLS, "dev-review", "routes", "human-review.md"))
         self.assertNotIn("testing-md-<n>.json", human)

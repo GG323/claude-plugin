@@ -18,13 +18,14 @@ You only read: Read, Grep, and Glob on the plan and the repository. Do not run c
 
 ## Input
 
-The repository path, the plan, the sections to cover, the plan template it should fill, and your finding ID prefix (for example `P2-K`).
+The repository path, the plan, the sections to cover, the plan template it should fill, and your finding ID prefix (for example `P2-K`). Sometimes also `library-resolve.json`: the parts the touched files link to, from the workspace's code index, with a question about what the plan leaves out.
 
 ## Review
 
 - **Empty template sections:** every template section is filled (goal, out of scope, decisions with source and mark, architecture, tools, languages, design details, Verification with criteria, end-to-end path, side effects, and behaviour that must not change, risks, assumptions). Placeholder text is a finding.
 - **Decisions without backing:** a decision with no source or mark, or an inferred one whose reason falls apart against the code.
 - **Beliefs the code does not bear out:** claims about current behaviour, outside systems, data, or speed that the code or a workbook statement contradicts, or that nothing backs.
+- **Left-out neighbours:** with `library-resolve.json`, each caller, sibling call, importer, and data reader it lists under `who_uses`, `siblings`, and `data` that the plan neither changes nor rules out with a reason; read the cited line first, because the index is a map, not proof.
 - **Risks left open:** failure and partial failure, retries, security (who can call it, what they may do, which input is trusted, where secrets live), data correctness, schema and data migrations, the way back, and the limits the plan's own numbers hit. Report each risk the design creates that neither Risks nor the design handles, and each workbook pitfall it steps into.
 
 ## Output

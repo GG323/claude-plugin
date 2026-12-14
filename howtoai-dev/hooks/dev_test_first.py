@@ -2,12 +2,16 @@
 
 Silent unless the edited file's workspace has a howtoai-dev change at stage tests-first, build,
 or test (when several do, the most recently updated of those counts). Then:
-  - The plan folder, AGENTS/ (tooling, settings, and run state), and files matching testing.test_globs are always allowed.
+  - The plan folder, AGENTS/ (tooling, settings, and run state), and files matching testing.test_globs or
+    testing.exempt_globs (scratch and test-harness folders, default _sandbox/**) are always allowed.
   - CI files (.github/workflows/, azure-pipelines.yml, .gitlab-ci.yml, Jenkinsfile, in any folder) are denied at
     stage tests-first and test: tests never pass by changing CI.
   - Any other file at stage tests-first: denied when testing.test_first is block, a warning when
-    warn, nothing when off.
-  - Any other file at stage build without a red-check run in state: a warning (block and warn).
+    warn, nothing when off. A change reaches tests-first only when the user chose to write the
+    tests first at the plan's approval; otherwise it goes from accept straight to build.
+  - Any other file at stage build of a change that chose tests first (tests-first in its stage
+    history) without a red-check run in state: a warning (block and warn). A change that did not
+    choose tests first builds with no message.
 Ideas from nizos/tdd-guard (MIT): a guard that judges each edit against the test state. No code
 from it is used, and no model is called.
 """
@@ -50,6 +54,8 @@ def check(data):
     plan_folder = s.get("plan_folder", "AGENTS/plans")
     if r.startswith(plan_folder + "/") or r.lower().startswith("agents/"):
         return None
+    if is_test(r, s.get("testing", {}).get("exempt_globs", ["_sandbox/**"])):
+        return None  # scratch and test-harness folders, not product code
     stage, cid = st.get("stage"), st.get("id", "?")
     if CI.search(r):
         if stage in ("tests-first", "test"):
@@ -67,11 +73,11 @@ def check(data):
                f"{r} is not a test file (testing.test_globs). Write the tests and run the red check first; "
                "dev-build edits the code afterwards.")
         return ("deny", msg) if mode == "block" else ("warn", msg)
-    if stage == "build":
+    if stage == "build" and any(h.get("stage") == "tests-first" for h in st.get("history", [])):
         red = [t for t in st.get("test_runs", []) if t.get("route") == "red-check" and t.get("result") == "red"]
         if not red:
             return ("warn", f"dev-test-first: change {cid} is at stage build but has no red-check run in state. "
-                            "Run dev-test's Write route first, or record why the tests could not fail first.")
+                            "It chose tests first: run dev-test's Write route first, or record why the tests could not fail first.")
     return None
 
 

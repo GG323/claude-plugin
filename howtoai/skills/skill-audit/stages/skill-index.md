@@ -8,8 +8,8 @@ This stage rebuilds the search index that `skill-finder` ships with, so searches
 
 1. Find `skill-finder`'s source folder: the folder `skill-finder` next to this skill's own folder (resolve `${CLAUDE_SKILL_DIR}` through its link first), else `~/.claude/skills/skill-finder` resolved through its link. It must hold `scripts/finder.py` and `sources.json` and be writable; a read-only plugin install is not. If none qualifies, the result is "skipped, no writable skill-finder folder"; go to [Record the result](#record-the-result).
 2. Run it in the background, because it takes several minutes, and wait for it to finish:
-   `uv run --no-project --quiet --with chromadb==1.5.9 python -I "<skill-finder folder>/scripts/finder.py" index --budget 300`
-   If `uv` is missing, use `py -3 -I` with the same arguments after confirming `py -3 -c "import chromadb"` works. If neither works, the result is "skipped, needs uv or chromadb"; install nothing in a scheduled run.
+   `uv run --no-project --quiet --python 3.13 --with chromadb==1.5.9 python -I "<skill-finder folder>/scripts/finder.py" index --budget 300`
+   Python 3.13 is pinned because `chromadb`'s `onnxruntime` has no build for newer Python yet; `uv` downloads 3.13 when it is missing. If `uv` is missing, use `py -3 -I` with the same arguments after confirming `py -3 -c "import chromadb"` works. If neither works, the result is "skipped, needs uv or chromadb"; install nothing in a scheduled run, and go to [Record the result](#record-the-result).
 3. Read the JSON it prints at the end: entries per source, failed sources, and the expansion counts (`repos_done`, `repos_failed`, `left`).
 
 ## Record the result
